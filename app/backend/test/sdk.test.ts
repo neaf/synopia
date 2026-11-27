@@ -3,7 +3,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CANCEL_QUEUED, STATE_FLAG, SessionProcess, buildOptions, imageError, oneShot, planApproval, probeMenu, readMenu, userContent, writerOptions,
+  CANCEL_QUEUED, STATE_FLAG, SessionProcess, buildOptions, imageError, mcpProbe, menuOf, oneShot, planApproval, pluginErrorsOf, probeMenu, readMenu,
+  toCommands, userContent, writerOptions,
 } from '../src/sdk.ts';
 import type { ModelInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import { emit, fakeQuery, result } from './support/fake-query.ts';
@@ -91,6 +92,61 @@ test('sdk: the idle probe reads the menu with a prompt that never yields, then c
   assert.equal(q.calls[0].inputs.length, 0);
   assert.equal(q.calls[0].closed, true);
   await assert.rejects(probeMenu(fakeQuery().fn, '/w', { abortController: new AbortController() }), /no menu calls/);
+});
+
+// ---------- the bundled harness (FR-HAR-02 to -04; docs/Agent SDK.md, "Live run PL-2") ----------
+
+const PLUGIN = { path: '/app/Resources/harness', name: 'harness', skills: ['greet', 'kit-common'], agents: ['helper', 'scout'] };
+
+test('sdk: a session loads the plugin, turns its skills\' bare copies off, denies its agents\' bare names and appends to the preset', () => {
+  const o = buildOptions({ cwd: '/w', plugin: PLUGIN, append: 'names\n\nrules' }, noAsk, () => {});
+  assert.deepEqual(o.plugins, [{ type: 'local', path: PLUGIN.path }]);
+  assert.deepEqual(o.settings, { bashEditDiffEnabled: true, skillOverrides: { greet: 'off', 'kit-common': 'off' } });
+  assert.deepEqual(o.disallowedTools, ['Agent(helper)', 'Agent(scout)']);
+  assert.deepEqual(o.systemPrompt, { type: 'preset', preset: 'claude_code', append: 'names\n\nrules', snapshot: false });
+  const none = buildOptions({ cwd: '/w' }, noAsk, () => {});
+  assert.deepEqual([none.plugins, none.disallowedTools, none.systemPrompt], [undefined, undefined, undefined]);
+});
+
+test('sdk: the menu probe is the one background call that loads the plugin; the writer and the MCP probe never do', async () => {
+  const q = fakeQuery({ commands: async () => CMDS, models: async () => MODELS });
+  await probeMenu(q.fn, '/w', { abortController: new AbortController(), plugin: PLUGIN });
+  assert.deepEqual(q.calls[0].options.plugins, [{ type: 'local', path: PLUGIN.path }]);
+  assert.deepEqual(q.calls[0].options.settings, { skillOverrides: { greet: 'off', 'kit-common': 'off' } });
+  assert.equal(q.calls[0].options.systemPrompt, undefined, 'no rules');
+  await probeMenu(q.fn, '/w', { abortController: new AbortController() });
+  assert.equal(q.calls[1].options.plugins, undefined);
+  const w = writerOptions('haiku', '/state/writer', 'prompt');
+  assert.deepEqual([w.plugins, w.disallowedTools], [undefined, undefined]);
+  const m = mcpProbe(q.fn, '/w');
+  m.close();
+  assert.deepEqual([q.calls[2].options.plugins, q.calls[2].options.settings], [undefined, undefined]);
+});
+
+test('sdk: a menu with the plugin drops its skills\' bare rows and aliases each to its plugin row', () => {
+  const list = [
+    { name: 'greet', description: 'yours (user)', argumentHint: '' },
+    { name: 'harness:greet', description: '(harness) Greets', argumentHint: '' },
+    { name: 'review', description: 'Claude Code\'s', argumentHint: '', builtin: true },
+    { name: 'harness:review', description: '(harness) Reviews', argumentHint: '' },
+    { name: 'compact', description: '', argumentHint: '' },
+  ] as SlashCommand[];
+  const m = menuOf(list, [], { ...PLUGIN, skills: ['greet', 'review', 'kit-common'] });
+  assert.deepEqual(m.commands.map((c) => c.name), ['harness:greet', 'review', 'harness:review', 'compact']);
+  assert.deepEqual(m.aliases, { greet: 'harness:greet' }, 'Claude Code\'s own command keeps its name; a skill the menu lacks has none');
+  assert.deepEqual(menuOf(list, []), { commands: toCommands(list), models: [] }, 'no plugin, no aliases');
+  assert.equal(toCommands(list).length, 5);
+});
+
+test('sdk: plugin_errors are this plugin\'s by its name or the path it was loaded from', () => {
+  const init = { plugin_errors: [
+    { plugin: 'corp@managed', type: 'generic-error', message: 'other' },
+    { plugin: 'inline[0]', type: 'path-not-found', message: 'missing', path: PLUGIN.path },
+    { plugin: 'harness@inline', message: 7 },
+    'junk',
+  ] };
+  assert.deepEqual(pluginErrorsOf(init, PLUGIN), [{ type: 'path-not-found', message: 'missing' }, { type: 'generic-error', message: 'unknown error' }]);
+  assert.deepEqual(pluginErrorsOf({}, PLUGIN), []);
 });
 
 test('sdk: readMenu times out, and aborts with its signal', async () => {

@@ -11,6 +11,8 @@
 //   taken in at once.
 // - The writer's one-shot call gets the script's `writer` reply, else a failed result. The idle
 //   menu probe answers from the script's `menu`.
+// - A query's `plugins` load as the CLI's do: listed in init, their skills in the command list as
+//   `<plugin>:<skill>`, and a bare row `skillOverrides` turns off left out (pluginsOf, commandsOf).
 // - MCP (docs/Agent SDK.md, "MCP servers: status, sign-in"): every query answers mcpServerStatus,
 //   reconnectMcpServer and toggleMcpServer from the script's `mcp.servers` (a session's own
 //   mcpServers too, as source `sdk`), and `mcpRunner` is a pretend `claude mcp login|logout`: a
@@ -232,9 +234,11 @@ class ScriptedSession implements QueryLike {
   private mcpServers: Record<string, unknown> | undefined; // Synopia's tools for agents, for `call`
   private title: string; // a new session's Options.title: its custom-title record with the first prompt
   private tasks = new Map<string, string>(); // task id -> tool use id, from the task_started messages it played
+  private options: Options; // its plugins and skillOverrides: its init and its command list
 
   constructor(env: Scripted, options: Options, prompt: AsyncIterable<SDKUserMessage>) {
     this.env = env;
+    this.options = options;
     this.sid = options.resume ?? randomUUID();
     this.cwd = options.cwd ?? '';
     this.canUseTool = options.canUseTool as CanUseTool;
@@ -289,7 +293,7 @@ class ScriptedSession implements QueryLike {
     return { subtype: 'success', cancelled, still_queued: still } as unknown as Awaited<ReturnType<NonNullable<QueryLike['interrupt']>>>;
   }
 
-  async supportedCommands(): Promise<SlashCommand[]> { return [...(this.env.script.menu?.commands ?? [])]; }
+  async supportedCommands(): Promise<SlashCommand[]> { return this.env.commandsOf(this.options); }
   async supportedModels(): Promise<ModelInfo[]> { return [...(this.env.script.menu?.models ?? [])]; }
   async mcpServerStatus(): Promise<McpServerStatus[]> { return this.env.mcpStatus(Object.keys(this.mcpServers ?? {})); }
   async reconnectMcpServer(name: string): Promise<void> { this.env.mcpReconnect(name, Object.keys(this.mcpServers ?? {})); }
@@ -322,7 +326,7 @@ class ScriptedSession implements QueryLike {
   }
 
   private init(): Record<string, unknown> {
-    return { type: 'system', subtype: 'init', session_id: this.sid, cwd: this.cwd, capabilities: [CANCEL_QUEUED], tools: [], model: 'fixture-large' };
+    return { type: 'system', subtype: 'init', session_id: this.sid, cwd: this.cwd, capabilities: [CANCEL_QUEUED], tools: [], model: 'fixture-large', plugins: this.env.pluginsOf(this.options) };
   }
 
   // Your messages: bash mode's context joins the transcript; one sent during a turn is queued; any
@@ -475,11 +479,11 @@ class ScriptedSession implements QueryLike {
   }
 }
 
-// The menu probe's query: no messages until its prompt ends, the menu calls from the script.
-function probe(env: Scripted, prompt: AsyncIterable<SDKUserMessage>): QueryLike {
+// The menu probe's query: no messages until its prompt ends, the menu calls from the script (and its plugins).
+function probe(env: Scripted, prompt: AsyncIterable<SDKUserMessage>, options: Options): QueryLike {
   return {
     async *[Symbol.asyncIterator]() { for await (const _ of prompt) { /* never yields */ } },
-    supportedCommands: async () => [...(env.script.menu?.commands ?? [])],
+    supportedCommands: async () => env.commandsOf(options),
     supportedModels: async () => [...(env.script.menu?.models ?? [])],
     mcpServerStatus: async () => env.mcpStatus([]),
     reconnectMcpServer: async (name: string) => env.mcpReconnect(name, []),
@@ -531,7 +535,7 @@ export class Scripted {
     const query: QueryFn = (params) => {
       const o = params.options ?? {};
       if (o.persistSession === false) return writer(this);
-      if (!o.canUseTool) return probe(this, params.prompt);
+      if (!o.canUseTool) return probe(this, params.prompt, o);
       return new ScriptedSession(this, o, params.prompt);
     };
     const listSessions: ListFn = async () => fixtureSessions(this.claudeDir).map((s) => sessionInfo(s.id, s.path));
@@ -554,6 +558,39 @@ export class Scripted {
       sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
       now: Date.now,
     };
+  }
+
+  // ---------- plugins (docs/Agent SDK.md, "Live run PL-1" and "Live run PL-2") ----------
+
+  // A query's `plugins` as the CLI loads them: init lists each (`<name>@inline`), its skills join the
+  // command list as `<plugin>:<skill>` with a `(<plugin>)` description (a `user-invocable: false` one
+  // isn't listed), and a bare row the query's `skillOverrides` turns off leaves the list.
+  pluginsOf(o: Options): { name: string; path: string; source: string }[] {
+    return (o.plugins ?? []).flatMap((p) => {
+      try {
+        const name = String(JSON.parse(fs.readFileSync(path.join(p.path, '.claude-plugin', 'plugin.json'), 'utf8')).name);
+        return [{ name, path: p.path, source: `${name}@inline` }];
+      } catch {
+        return [];
+      }
+    });
+  }
+
+  commandsOf(o: Options): SlashCommand[] {
+    const overrides = typeof o.settings === 'object' ? o.settings?.skillOverrides ?? {} : {};
+    const rows = (this.script.menu?.commands ?? []).filter((c) => overrides[c.name] !== 'off');
+    for (const p of this.pluginsOf(o)) {
+      let dirs: string[] = [];
+      try { dirs = fs.readdirSync(path.join(p.path, 'skills')).sort(); } catch { /* no skills */ }
+      for (const d of dirs) {
+        let md = '';
+        try { md = fs.readFileSync(path.join(p.path, 'skills', d, 'SKILL.md'), 'utf8'); } catch { continue; }
+        if (/^user-invocable:\s*false\s*$/m.test(md)) continue;
+        const description = /^description:\s*(.*)$/m.exec(md)?.[1].trim() ?? '';
+        rows.push({ name: `${p.name}:${d}`, description: `(${p.name}) ${description}`, argumentHint: '' });
+      }
+    }
+    return rows;
   }
 
   // ---------- MCP ----------

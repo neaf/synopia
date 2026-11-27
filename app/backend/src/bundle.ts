@@ -1,9 +1,12 @@
-// The bundled agent-harness (requirements R3.17, FR-HAR-01): the one reader of the plugin folder
-// `--harness` names, a copy app/build.sh put into the app or your live checkout. It gives what the
-// sessions will need from it: the skill and agent names and the working rules with their hash. The
-// plugin format is the SDK's; its quirks are in docs/Agent SDK.md, "Plugins and an appended system prompt".
-// A missing or unreadable bundle is null and one `harness.missing` line, never a crash: sessions then
-// run with no plugin, as dev.sh and the page checks always do.
+// The bundled agent-harness (requirements R3.17, FR-HAR-01 to -04): the one reader of the plugin
+// folder `--harness` names, a copy app/build.sh put into the app or your live checkout. It gives what
+// the sessions need from it: the plugin's name, the skill and agent names (sdk.ts hides their bare
+// copies), the working rules with their hash, and the text appended to a session's system prompt
+// (appendFor). The plugin format is the SDK's; its quirks are in docs/Agent SDK.md, "Plugins and an
+// appended system prompt". A missing or unreadable bundle is null and one `harness.missing` line,
+// never a crash: sessions then run with no plugin, as dev.sh and the page checks do (the menu check
+// passes the test fixture).
+import { readFileSync } from 'node:fs';
 import { readdir, readFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import { basename, join } from 'node:path';
@@ -11,6 +14,7 @@ import type { Log } from './log.ts';
 
 export type Bundle = {
   dir: string;
+  name: string; // plugin.json `name`: its skills run as `/<name>:<skill>`, its agents spawn as `<name>:<agent>`
   skills: string[]; // the `skills/<name>/SKILL.md` folders, sorted; `user-invocable: false` ones included
   agents: string[]; // the names of the files plugin.json `agents` lists, sorted
   rules: string; // instructions/global.md
@@ -19,6 +23,7 @@ export type Bundle = {
 
 const MANIFEST = join('.claude-plugin', 'plugin.json');
 const RULES = join('instructions', 'global.md');
+const PLUGIN_NAME = /^[\w.-]+$/;
 
 class Missing extends Error {}
 
@@ -52,14 +57,19 @@ async function skillsOf(dir: string): Promise<string[]> {
 
 // plugin.json `agents`: paths relative to the plugin root, the files install.py --plugin renders
 // into build/agents/. Each must be readable, or the render did not run.
-async function agentsOf(dir: string, manifest: string): Promise<string[]> {
+function manifestOf(manifest: string): { name?: unknown; agents?: unknown } {
   let parsed: unknown;
   try {
     parsed = JSON.parse(manifest);
   } catch {
     throw new Missing('plugin.json is not JSON');
   }
-  const list = (parsed as { agents?: unknown } | null)?.agents ?? [];
+  if (!parsed || typeof parsed !== 'object') throw new Missing('plugin.json is not JSON');
+  return parsed as { name?: unknown; agents?: unknown };
+}
+
+async function agentsOf(dir: string, parsed: { agents?: unknown }): Promise<string[]> {
+  const list = parsed.agents ?? [];
   if (!Array.isArray(list) || !list.every((p) => typeof p === 'string')) throw new Missing('plugin.json agents is not a list of paths');
   const names: string[] = [];
   for (const p of list as string[]) {
@@ -71,15 +81,55 @@ async function agentsOf(dir: string, manifest: string): Promise<string[]> {
 
 export async function load(dir: string, log: Log): Promise<Bundle | null> {
   try {
-    const manifest = await text(dir, MANIFEST, 'no .claude-plugin/plugin.json');
+    const manifest = manifestOf(await text(dir, MANIFEST, 'no .claude-plugin/plugin.json'));
+    const name = manifest.name;
+    if (typeof name !== 'string' || !PLUGIN_NAME.test(name)) throw new Missing('plugin.json has no name');
     const agents = await agentsOf(dir, manifest);
     const skills = await skillsOf(dir);
     const rules = await text(dir, RULES, 'no instructions/global.md');
     const rulesHash = createHash('sha256').update(rules).digest('hex');
     log('harness.loaded', { skills: skills.length, agents: agents.length, rules: rulesHash.slice(0, 12) });
-    return { dir, skills, agents, rules, rulesHash };
+    return { dir, name, skills, agents, rules, rulesHash };
   } catch (e) {
     log('harness.missing', { reason: e instanceof Missing ? e.message : 'unreadable' });
     return null;
   }
+}
+
+// ---------- the append (FR-HAR-04) ----------
+
+// What a session's process appends to Claude Code's prompt, and which parts it used (session.ts logs
+// them, never the text). `rules` false: `<claude dir>/CLAUDE.md` already holds them.
+export type Append = { text: string; rules: boolean; decisions: number };
+
+// The rules name skills and agents by their bare names ("follow the `handoff` skill"), which a
+// Synopia session hides (sdk.ts): this line points the model at the plugin's names. It goes in even
+// when the rules themselves are skipped.
+export function nameLine(b: Bundle): string {
+  return `Skills and agents these rules name are the \`${b.name}\` plugin's: \`<name>\` is \`${b.name}:<name>\`.`;
+}
+
+// Line ends and trailing spaces aside, and the blank lines around the rules.
+function plain(s: string): string {
+  return s.replace(/\r\n?/g, '\n').split('\n').map((l) => l.trimEnd()).join('\n').replace(/^\n+|\n+$/g, '');
+}
+
+// Whether a CLAUDE.md holds the rules whole (an install.py install, perhaps with lines of your own).
+export function holdsRules(claudeMd: string, rules: string): boolean {
+  const r = plain(rules);
+  return r !== '' && plain(claudeMd).includes(r);
+}
+
+// Built at each process start, so a CLAUDE.md edited meanwhile counts: the name line, then the
+// rules unless `<claude dir>/CLAUDE.md` holds them. `claudeDir` is --claude-dir, so a check never
+// reads your own. The decided conflicts (milestone 5) go after the rules; none yet.
+export function appendFor(b: Bundle, claudeDir: string): Append {
+  let mine = '';
+  try {
+    mine = readFileSync(join(claudeDir, 'CLAUDE.md'), 'utf8');
+  } catch {
+    // no CLAUDE.md of yours: the rules go in
+  }
+  const rules = !holdsRules(mine, b.rules);
+  return { text: rules ? `${nameLine(b)}\n\n${b.rules.trimEnd()}` : nameLine(b), rules, decisions: 0 };
 }

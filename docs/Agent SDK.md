@@ -398,7 +398,18 @@ Code: `sdk.ts` `writerOptions`, `oneShot`; `writer.ts` `write`. Test: `sdk.test.
 
 ## Plugins and an appended system prompt
 
-Not used by Synopia yet: the facts the bundled agent-harness plugin will rest on (`.ai-notes/harness-and-open-items/`). The plugin format itself is in agent-harness `skills/harness-common/topics/Claude Code.md`, "Plugins".
+The facts the bundled agent-harness plugin rests on (R3.17, FR-HAR-01 to -04). The plugin format itself is in agent-harness `skills/harness-common/topics/Claude Code.md`, "Plugins".
+
+### What Synopia passes
+
+With `--harness` (2026-11-27, `sdk.ts` `pluginOptions`, `buildOptions`, `probeMenu`):
+- A session's process, resume and fork included: `plugins: [{type: 'local', path}]`; `settings.skillOverrides` with `off` for each bundled skill, `harness-common` included, beside `bashEditDiffEnabled`; `disallowedTools` with `Agent(<name>)` for each bundled agent; `systemPrompt: {type: 'preset', preset: 'claude_code', append, snapshot: false}`, the append from `bundle.ts` `appendFor`, built at each start.
+- The idle menu probe: the plugin and the `skillOverrides`, so its list is a session's; no rules, no deny rules (it calls no model).
+- The writer, the MCP probe: none of it.
+- Without `--harness` nothing changes: no plugin and no `systemPrompt`, so a session keeps the SDK's minimal prompt.
+- `init.plugin_errors`: only entries whose `plugin` starts `harness@` or whose `path` is the bundle's count; their `message` is display text, cleaned of control characters and cut to 200 characters before the toast.
+
+Test: `sdk.test.ts`, `session.test.ts`, `menu.test.ts`; the scripted SDK reproduces a plugin's load (`scripted-sdk.test.ts`); page check `menu`.
 
 ### Documented surface
 
@@ -458,7 +469,20 @@ One scripted check, 2026-11-27 (SDK 0.3.330, CLI 2.1.330; haiku; scratch folder 
 | e. Append on resume | Launch 1: the preset with no append. Launch 2, resumed with an append and `snapshot` omitted: the model answered "none", so the append did not reach it. Launch 3, resumed with another append and `snapshot: false`: the reply was that append's code word. So recording is in effect on Bedrock with CLI 2.1.330, despite the typings, and `snapshot: false` is needed. |
 | f. Plugin path with a space | `init.plugins` lists `{name: 'pl2kit', source: 'pl2kit@inline', path}` with the space intact; no `plugin_errors`; the skills and the agent load. |
 
-What it means for Synopia: `disallowedTools` can't hide a bare skill. The bare rule also blocks the bundled `harness:<name>`, and the lists keep the bare row. Skills are hidden with `settings.skillOverrides`, `{<name>: 'off'}` for each bundled skill: the bare copy leaves the model's list, the menu and `supportedCommands()`, the model can't call it, and the plugin's copy is untouched. A typed bare `/<name>` is refused by the CLI, so the composer must send `/harness:<name>` itself (milestone 3.4 already does). Agents are hidden with `disallowedTools: ['Agent(<name>)']`. A bare call fails and `harness:<name>` still spawns, but the bare agent stays in `init.agents` and `supportedAgents()`, so any list Synopia shows filters it out. The `skillOverrides` key joins the flag settings Synopia already passes (`bashEditDiffEnabled`). How it merges with a user's own `skillOverrides` in `~/.claude/settings.json` is `unverified`. The append needs `snapshot: false` (open question 4's recommendation): with the default, rules added to a session first started without them never reach the model.
+What it means for Synopia: `disallowedTools` can't hide a bare skill. The bare rule also blocks the bundled `harness:<name>`, and the lists keep the bare row. Skills are hidden with `settings.skillOverrides`, `{<name>: 'off'}` for each bundled skill: the bare copy leaves the model's list, the menu and `supportedCommands()`, the model can't call it, and the plugin's copy is untouched. A typed bare `/<name>` is refused by the CLI, so the composer must send `/harness:<name>` itself (milestone 3.4 already does). Agents are hidden with `disallowedTools: ['Agent(<name>)']`. A bare call fails and `harness:<name>` still spawns, but the bare agent stays in `init.agents` and `supportedAgents()`, so any list Synopia shows filters it out. The `skillOverrides` key joins the flag settings Synopia already passes (`bashEditDiffEnabled`); how it merges with a user's own is run SO-1. The append needs `snapshot: false` (open question 4's recommendation): with the default, rules added to a session first started without them never reach the model.
+
+### Live run SO-1
+
+One scripted check, 2026-11-27 (SDK 0.3.330, CLI 2.1.330; script `/tmp/synopia-so1/check.mjs` outside the repo; a throwaway `CLAUDE_CONFIG_DIR` with the real HOME; idle probes only, no model call; shapes only). `resolveSettings()` takes no flag settings, so the merge is read from `supportedCommands()`. The throwaway config held personal skills `mine`, `greet` and `other`, and a user `settings.json` with `skillOverrides: {mine: 'off', other: 'on'}`. Four probes, each with other flag settings:
+
+| Flag settings | Personal skills listed |
+|---|---|
+| none | `greet`, `other` |
+| `skillOverrides: {greet: 'off'}` | `other` |
+| `skillOverrides: {other: 'off'}` | `greet` |
+| `skillOverrides: {mine: 'on'}` | `greet`, `mine`, `other` |
+
+What it means for Synopia: flag `skillOverrides` merge with the user's key by key, not as one object. A key only the user sets stays (their `mine: off` held under Synopia's `greet: off`), and on a key both set the flag wins, either way. So Synopia's `off` for each bundled skill never undoes the user's other overrides, and a user's `on` for a bundled name can't bring its bare copy back in a Synopia session.
 
 ## Errors and Bedrock
 
@@ -496,6 +520,7 @@ Source: `app/backend/perf/transcripts.mjs`, `processes.mjs` (2026-11-23, 16 GB m
 - For f, f ("Sending queued messages now"): `backgroundTasks(id)` (f, f's call) sends `background_tasks_changed` with that step's task, then takes the queued messages into the running turn as `queued_command` attachments, in order (`backgroundTasks()`, b, b's call, takes them in but moves no step, so `background.mjs` keeps its steps in the foreground); an interrupt while `stream_event` steps were writing a reply appends that reply's partial `assistant` record first, as the CLI does (2026-11-26); a plain `interrupt()` ends the turn the same way, then runs them next as one turn; a message with `priority: 'now'` during a turn is taken in at once.
 - A `shouldQuery: false` message joins the transcript and starts no turn ("Streaming input and control calls"). A message that starts a turn is written to the transcript as the CLI writes a prompt.
 - `supportedCommands` and `supportedModels` return the script's `menu` in the SDK's shapes, HTML-escaped hints included ("Command and model list shapes").
+- A query's `plugins` load as PL-1 and PL-2 saw: `system/init` lists each as `{name, path, source: '<name>@inline'}`, its user-invocable skills join `supportedCommands` as `<plugin>:<skill>` with a `(<plugin>)` description, and a script row the query's `skillOverrides` turns `off` leaves the list.
 - `resume` with `forkSession: true` gives a new id and copies the transcript into the new cwd's project folder with the new id and folder ("Resume and fork in another folder"); a process that took only `shouldQuery: false` context sends `system/init` and no turn.
 - A `call` step calls one of Synopia's own tools as the CLI does ("Synopia's tools for agents"): the `tool_use` record, `canUseTool` with no suggestions, the tool from the session's `mcpServers` (`agent-tools.ts` `callServed`), then the `tool_result` record, text blocks when it ran, a string with `is_error` when it refused or was denied. A new session's `Options.title` becomes a `custom-title` record with its first prompt.
 - MCP: every query answers `mcpServerStatus`, `reconnectMcpServer` and `toggleMcpServer` from the script's `mcp.servers`, a session's own `mcpServers` as `source: sdk` (no reconnect, as MC-1), a disabled one refusing a reconnect; `Scripted.mcpRunner` is a pretend `claude mcp login|logout`: a sign-in takes `mcp.loginMs`, and the next reconnect connects; a login asked with no pty fails as the CLI's does (MC-2), and an abort (Cancel) ends it ("MCP servers: status, sign-in").

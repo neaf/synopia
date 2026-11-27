@@ -5,7 +5,7 @@
    `ack {id, ok, error}` back, to the page that sent it.
 
    Field types: "str", "num", "bool", "obj", "arr", "any"; a trailing "?" also takes a missing field or null. */
-export const VERSION = 6; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`)
+export const VERSION = 6; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`); 7: `menu.aliases`
 
 /* page to backend */
 export const PAGE = {
@@ -102,7 +102,8 @@ export const SERVER = {
   background: { sid: "str", upsert: "arr" },
   pending: { sid: "str", request: "obj?", cleared: "str?" },
   stream: { sid: "str", text: "str?", clear: "bool?" },
-  menu: { cwd: "str", commands: "arr", models: "arr" },
+  /* aliases: with the bundled harness, each of its skills' bare name and the row it runs (`handoff` to `harness:handoff`, FR-HAR-03) */
+  menu: { cwd: "str", commands: "arr", models: "arr", aliases: "obj?" },
   toast: { text: "str" },
   toolOutput: { sid: "str", agent: "str?", toolUseId: "str", text: "str" },
   /* the answer to `find` (find.ts): hits [{id, at: [[from, to], …]}] in transcript order (id an item's, or the view's for

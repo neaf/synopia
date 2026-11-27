@@ -9,7 +9,7 @@ import { Transcripts } from '../src/transcripts.ts';
 import { Publisher } from '../src/publisher.ts';
 import { Sessions } from '../src/sessions.ts';
 import { resolveModel } from '../src/session.ts';
-import type { TerminalSource } from '../src/session.ts';
+import type { Harness, TerminalSource } from '../src/session.ts';
 import type { Terminal } from '../src/cli-terminals.ts';
 import { MAX_TOTAL_IMAGE_BYTES, imageError } from '../src/sdk.ts';
 import { emit, fakeQuery } from './support/fake-query.ts';
@@ -24,7 +24,7 @@ const RESULT = { type: 'result', subtype: 'success', is_error: false, terminal_r
 const term = (pid = 777): Terminal => ({ pid, sessionId: SID, procStart: 'Tue Nov 24 10:02:03 2026', cwd: '/tmp/x', status: 'busy', statusUpdatedAt: 1 });
 
 // `confirm`: the start check's answer, resolved by the test.
-function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSignedOut?: (sid: string, cwd: string, on: boolean) => void } = {}) {
+function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSignedOut?: (sid: string, cwd: string, on: boolean) => void; harness?: () => Harness } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synopia-session-'));
   const claudeDir = path.join(root, 'claude');
   const cwd = path.join(root, 'scratch');
@@ -38,6 +38,7 @@ function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSigne
   const publisher = new Publisher({ transcripts, clients: () => new Set([c]), home: root, recheckMs: 0 });
   const q = fakeQuery();
   const logs: string[] = [];
+  const fields: [string, Record<string, unknown>][] = [];
   const checks: ((t: Terminal | null) => void)[] = [];
   const terminals: TerminalSource = {
     holder: () => null,
@@ -46,12 +47,64 @@ function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSigne
     end: async () => true,
     ...(o.confirm ? { confirm: () => new Promise<Terminal | null>((r) => checks.push(r)) } : {}),
   };
-  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root, idleMs: o.idleMs, terminals, log: (e) => logs.push(e), onSignedOut: o.onSignedOut });
+  const log = (e: string, f: Record<string, unknown> = {}) => { logs.push(e); fields.push([e, f]); };
+  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root, idleMs: o.idleMs, terminals, log, onSignedOut: o.onSignedOut, harness: o.harness });
   sessions.start();
   const take = (t: string) => { const out = got.filter((m) => m.t === t); for (const m of out) got.splice(got.indexOf(m), 1); return out; };
   const last = () => [...got].reverse().find((m) => m.t === 'session' && m.id === SID) as { state: { status: string; word: string; detail: Record<string, unknown> } } | undefined;
-  return { sessions, store, transcripts, publisher, q, logs, checks, take, last, s: () => sessions.get(SID)! };
+  return { sessions, store, transcripts, publisher, q, logs, fields, checks, take, last, s: () => sessions.get(SID)! };
 }
+
+// ---------- the bundled harness (FR-HAR-02, FR-HAR-04) ----------
+
+const PLUGIN = { path: '/app/Resources/harness', name: 'harness', skills: ['greet', 'kit-common'], agents: ['helper'] };
+
+test('session: every process start, a resume included, loads the plugin with its append; the log names the parts, never the text', async () => {
+  let rules = true;
+  const t = setup({ idleMs: 30, harness: () => ({ plugin: PLUGIN, append: { text: rules ? 'names\n\nrules' : 'names', rules, decisions: 0 } }) });
+  t.s().send('one');
+  const first = t.q.calls[0].options;
+  assert.deepEqual(first.plugins, [{ type: 'local', path: PLUGIN.path }]);
+  assert.deepEqual(first.disallowedTools, ['Agent(helper)']);
+  assert.deepEqual(first.settings, { bashEditDiffEnabled: true, skillOverrides: { greet: 'off', 'kit-common': 'off' } });
+  assert.deepEqual(first.systemPrompt, { type: 'preset', preset: 'claude_code', append: 'names\n\nrules', snapshot: false });
+  emit(t.q.calls[0], RESULT);
+  await tick(60);
+  rules = false; // your CLAUDE.md now holds the rules: the next process takes the change
+  t.s().send('two');
+  const second = t.q.calls[1].options;
+  assert.equal(second.resume, SID);
+  assert.deepEqual(second.plugins, first.plugins, 'a resume loads it too');
+  assert.equal((second.systemPrompt as { append: string }).append, 'names');
+  assert.deepEqual(t.fields.filter(([e]) => e === 'harness.append').map(([, f]) => [f.rules, f.decisions, f.names]), [['used', 0, true], ['skipped', 0, true]]);
+  assert.ok(!JSON.stringify(t.fields).includes('rules\\n'), 'never the text');
+  t.sessions.stop();
+});
+
+test('session: no bundle, no plugin and no system prompt', () => {
+  const t = setup();
+  t.s().send('one');
+  const o = t.q.calls[0].options;
+  assert.deepEqual([o.plugins, o.disallowedTools, o.systemPrompt], [undefined, undefined, undefined]);
+  t.sessions.stop();
+});
+
+test('session: the plugin\'s load errors are logged with a count and toasted once per daemon; other plugins\' are not', async () => {
+  const t = setup({ open: [SID, OTHER], harness: () => ({ plugin: PLUGIN, append: { text: 'names', rules: false, decisions: 0 } }) });
+  t.sessions.get(SID)!.send('one');
+  t.sessions.get(OTHER)!.send('two');
+  const errors = [
+    { plugin: 'corp@managed', type: 'generic-error', message: 'not ours' },
+    { plugin: 'harness@inline', type: 'manifest-validation-error', message: 'bad\u0007 agent' },
+  ];
+  emit(t.q.calls[0], { type: 'system', subtype: 'init', session_id: SID, plugin_errors: errors });
+  emit(t.q.calls[1], { type: 'system', subtype: 'init', session_id: OTHER, plugin_errors: errors });
+  emit(t.q.calls[1], { type: 'system', subtype: 'init', session_id: OTHER, plugin_errors: [errors[0]] });
+  await tick();
+  assert.deepEqual(t.take('toast').map((m) => m.text), ["The bundled harness didn't load: bad agent"]);
+  assert.deepEqual(t.fields.filter(([e]) => e === 'harness.pluginErrors').map(([, f]) => f.n), [1, 1]);
+  t.sessions.stop();
+});
 
 test('session: idle, running, ending at the idle end, idle at the exit, then running again', async () => {
   const t = setup({ idleMs: 30 });

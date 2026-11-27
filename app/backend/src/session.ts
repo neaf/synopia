@@ -10,8 +10,9 @@
 // behind it (cards.ts) and go once the last card is answered, or back to the box when the turn ends.
 import { randomUUID } from 'node:crypto';
 import type { SlashCommand } from '@anthropic-ai/claude-agent-sdk';
-import { SessionProcess, imageError, imagesIn, userContent } from './sdk.ts';
-import type { Content, Image, InterruptResult, McpControl, MenuSource, Returned, Sdk, StartOptions } from './sdk.ts';
+import { SessionProcess, imageError, imagesIn, pluginErrorsOf, userContent } from './sdk.ts';
+import type { Content, Image, InterruptResult, McpControl, MenuSource, Plugin, PluginError, Returned, Sdk, StartOptions } from './sdk.ts';
+import type { Append } from './bundle.ts';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { cardOf } from './agent-tools.ts';
 import { SessionStatus, queuesBehind } from './status.ts';
@@ -146,7 +147,14 @@ export type SessionDeps = {
   // session's id as it is when a tool is called.
   tools?: (caller: () => string) => Record<string, McpSdkServerConfigWithInstance>;
   terms?: Terms; // the terminals of the `!` runs (terms.ts)
+  // The bundled harness (R3.17, bundle.ts) for each process start, resume and fork included: the
+  // plugin and the text appended to the prompt, built afresh each time. None without a bundle.
+  harness?: () => Harness;
+  // Its plugin didn't load whole (init.plugin_errors of that plugin): sessions.ts toasts it once per daemon.
+  onPluginErrors?: (errors: PluginError[]) => void;
 };
+
+export type Harness = { plugin: Plugin; append: Append };
 
 export class Session {
   id: string;
@@ -552,11 +560,13 @@ export class Session {
   }
 
   private launch(): void {
-    const start = this.startOptions();
+    const harness = this.d.harness?.() ?? null;
+    const start = this.startOptions(harness);
     const proc: SessionProcess = new SessionProcess(start, {
       onMessage: (m) => {
         if (this.proc !== proc) return;
         this.status.observe(m); // signed out, no updates, rate limited, compacting, queued (status.ts)
+        if (harness && m.type === 'system' && m.subtype === 'init') this.pluginLoaded(m, harness.plugin);
         this.onMessage(m as Msg);
       },
       onPush: (uuid) => this.status.pushed(uuid),
@@ -574,11 +584,21 @@ export class Session {
     this.contextOnly = true; // until a prompt goes in
     this.feedRunning(); // our process drives it now: the transcript's open turn is ours
     this.d.log('session.start', { sid: this.id, resume: Boolean(start.resume), model: start.model ?? null, plan: Boolean(start.plan) });
+    // the parts of the append, never its text (FR-HAR-04)
+    if (harness) this.d.log('harness.append', { sid: this.id, names: true, rules: harness.append.rules ? 'used' : 'skipped', decisions: harness.append.decisions });
     this.armIdle(); // a prompt clears it; context alone starts no turn that would
     this.input(this.queue.splice(0));
   }
 
-  private startOptions(): StartOptions {
+  // init.plugin_errors of the bundled plugin: logged with counts, and sessions.ts toasts the first.
+  private pluginLoaded(init: object, plugin: Plugin): void {
+    const errors = pluginErrorsOf(init, plugin);
+    if (!errors.length) return;
+    this.d.log('harness.pluginErrors', { sid: this.id, n: errors.length });
+    this.d.onPluginErrors?.(errors);
+  }
+
+  private startOptions(harness: Harness | null): StartOptions {
     const st = this.d.store.state;
     const facts = this.d.transcripts.facts(this.id);
     const m = resolveModel(this.choiceOf(), { model: facts?.model ?? null, effort: facts?.effort ?? null }, st.settings.model);
@@ -591,6 +611,7 @@ export class Session {
       plan: facts?.permissionMode === 'plan',
       allowedTools: this.cards.rules(),
       mcpServers: this.d.tools?.(() => this.id),
+      ...(harness ? { plugin: harness.plugin, append: harness.append.text } : {}),
     };
   }
 
