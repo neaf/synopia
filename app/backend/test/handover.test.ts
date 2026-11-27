@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { once } from 'node:events';
+import { spawnSync } from 'node:child_process';
 import { readDaemonInfo } from '../src/daemon-files.ts';
 import { backendCopy, connectPage, shellDaemon, waitFor, fixtureCopy, scripted, api, tmp, watchDaemonJson, killAll } from './daemon-harness.ts';
 
@@ -18,6 +19,9 @@ const FAST = ['--update-read-ms', '200'];
 
 const alive = (pid: number) => { try { process.kill(pid, 0); return true; } catch { return false; } };
 const kill = (pid: number | undefined) => { if (pid) try { process.kill(pid, 'SIGKILL'); } catch { /* gone */ } };
+// The processes other than the daemon `pid` whose command line names `stateDir`: the new daemons it started.
+const successors = (stateDir: string, pid: number) => (spawnSync('ps', ['-ax', '-o', 'pid=,command='], { encoding: 'utf8' }).stdout ?? '').split('\n')
+  .filter((l) => l.includes(stateDir)).map((l) => Number(l.trim().split(/\s+/)[0])).filter((p) => p > 0 && p !== pid && p !== process.pid && alive(p));
 const cycleOf = (log: string, event: string) => [...log.matchAll(new RegExp(`${event.replace('.', '\\.')}[^\\n]* cycle=(\\d+)`, 'g'))].map((m) => Number(m[1]));
 
 test('handover', { concurrency: true }, async (t) => {
@@ -52,12 +56,14 @@ test('handover', { concurrency: true }, async (t) => {
       writeFileSync(main, `import { writeFileSync } from 'node:fs';\nwriteFileSync(${JSON.stringify(pidFile)}, String(process.pid));\nsetInterval(() => {}, 1000);\n`);
       const t0 = Date.now();
       assert.equal((await api(d.info, 'restart', { method: 'POST' })).status, 200);
-      const next = Number(await waitFor(() => existsSync(pidFile) && readFileSync(pidFile, 'utf8'), 5000, 'the new daemon'));
-      assert.equal(alive(next), true);
+      // The new daemon is found by its command line (it inherits --state-dir), not by the pid its code writes: on a
+      // loaded machine Node can take the whole 3 s to load that code, and the old daemon ends it first, rightly.
+      const next = await waitFor(() => successors(d.stateDir, d.info.pid)[0], 5000, 'the new daemon');
+      assert.ok(next > 0);
       assert.equal((await page.next('toast', () => true, 5000)).text, TOAST);
       assert.ok(Date.now() - t0 >= 2900, `the toast after the wait, not ${Date.now() - t0} ms`);
       assert.match(d.log(), /handover\.failed reason=restart/);
-      await waitFor(() => !alive(next), 3000, 'the silent daemon to be ended');
+      await waitFor(() => !alive(next) && successors(d.stateDir, d.info.pid).length === 0, 3000, 'the silent daemon to be ended');
       assert.equal((await (await api(d.info, 'ping')).json()).pid, d.info.pid);
       await page.close();
     } finally {
@@ -68,7 +74,8 @@ test('handover', { concurrency: true }, async (t) => {
   }));
 
   runs.push(t.test('update: pending while work runs, put off when work starts as the new daemon loads, handed over on the next reading', async () => {
-    const { main } = backendCopy();
+    const { main, dir } = backendCopy();
+    const gate = join(dir, 'work-started');
     // the fixture with two scripted sessions: S2's process waits on a question card, so the daemon is
     // busy until it is answered (then it works 50 ms); a message to S1 starts one long turn that
     // waits on a card of its own, so the daemon is busy, whatever the load, until the test answers it
@@ -83,12 +90,16 @@ test('handover', { concurrency: true }, async (t) => {
       { message: { type: 'system', subtype: 'session_state_changed', state: 'idle' } }];
     script.sessions = { [S1]: { start: true, onSend: [{ ask: hold }, ...end] }, [S2]: s2 };
     writeFileSync(scriptFile, JSON.stringify(script));
-    const d = await shellDaemon([...scripted(claude), ...FAST, '--successor-ms', '5000'], main);
+    // the new daemon's wait is the default 20 s, not cut short: this case is about the work, and on a loaded machine
+    // Node's load plus the gate can pass 5 s, when the old daemon gives up on it (handover.failed, never deferred)
+    const d = await shellDaemon([...scripted(claude), ...FAST], main);
     try {
       const page = await connectPage(d.info);
       assert.equal(page.hello.update, false);
-      // new code that loads 300 ms late, so work can start while it loads
-      writeFileSync(main, 'await new Promise((ok) => setTimeout(ok, 300));\n' + readFileSync(main, 'utf8'));
+      // new code that finishes loading only once the test has seen the work start (the gate file), so the work
+      // always starts while it loads: an event, not a 300 ms head start a loaded machine can miss
+      const wait = `await new Promise((ok) => { const t = setInterval(() => { if (__gate(${JSON.stringify(gate)})) { clearInterval(t); ok(); } }, 20); });\n`;
+      writeFileSync(main, `import { existsSync as __gate } from 'node:fs';\n${wait}${readFileSync(main, 'utf8')}`);
       // the same new hash on two readings: pending, and the page says so
       assert.equal((await page.next('update', (m) => m.pending === true, 5000)).pending, true);
       await new Promise((ok) => setTimeout(ok, 300));
@@ -96,16 +107,20 @@ test('handover', { concurrency: true }, async (t) => {
       // answered: the script works 50 ms, then nothing runs and the handover starts
       page.send({ t: 'answer', sid: S2, requestId: 'req-question-1', answer: { questions: [{ picks: ['No'] }, { picks: ['Blog'] }] } });
       await waitFor(() => /handover\.start reason=update/.test(d.log()), 5000, 'handover.start');
-      // work starts while the new daemon loads: put off
+      // work starts while the new daemon loads: put off. The new daemon loads once S1's card waits.
+      const at = page.frames.length;
       page.send({ t: 'send', id: 'a1', sid: S1, text: 'One more pass over the demo notes.' });
-      await waitFor(() => /handover\.deferred/.test(d.log()), 5000, 'handover.deferred');
+      await page.next('session', (m) => m.id === S1 && (m.state as { needsYou?: unknown } | undefined)?.needsYou != null, 5000, at);
+      writeFileSync(gate, '');
+      // the deferral comes once the new daemon has loaded its modules: a process start, so the harness's 20 s for one
+      await waitFor(() => /handover\.deferred/.test(d.log()), 20_000, 'handover.deferred');
       assert.equal(d.child.exitCode, null, 'the old daemon goes on');
       assert.deepEqual(readDaemonInfo(d.stateDir), d.info);
       await new Promise((ok) => setTimeout(ok, 300)); // readings go on while the work runs
       assert.equal(cycleOf(d.log(), 'handover.start').length, 1, 'no try while the work runs');
       // nothing runs again: after the next reading it hands over, marking daemon.json for the shell
       const exited = once(d.child, 'exit');
-      const fresh = waitFor(() => { const r = readDaemonInfo(d.stateDir); return r && r.pid !== d.info.pid ? r : null; }, 10_000, 'the new daemon.json');
+      const fresh = waitFor(() => { const r = readDaemonInfo(d.stateDir); return r && r.pid !== d.info.pid ? r : null; }, 20_000, 'the new daemon.json'); // a process start too
       page.send({ t: 'answer', sid: S1, requestId: 'req-hold-1', answer: { questions: [{ picks: ['Yes'] }] } });
       const seen = await watchDaemonJson(d.stateDir, fresh);
       const [code] = await exited;

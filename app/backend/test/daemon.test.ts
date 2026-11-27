@@ -213,9 +213,10 @@ function daemon(dir: string, extra: string[] = []) {
   return spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, ...scripted(), ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
-test('the daemon writes daemon.json, answers ping and badge, and ends on POST /api/stop', async () => {
+test('the daemon writes daemon.json, answers ping and badge, and ends on POST /api/stop', async (t) => {
   const dir = tmp();
   const d = daemon(dir);
+  t.after(() => { if (d.exitCode === null && d.signalCode === null) d.kill('SIGKILL'); }); // a failed check leaves no daemon keeping the file alive
   let out = '';
   d.stdout!.on('data', (c) => { out += c; });
   const i = await waitFor(() => readDaemonInfo(dir));
@@ -230,9 +231,12 @@ test('the daemon writes daemon.json, answers ping and badge, and ends on POST /a
   assert.equal((await fetch(`http://127.0.0.1:${i.port}/api/ping?token=${'b'.repeat(64)}`)).status, 403);
   assert.equal(typeof (await (await api('badge')).json()).badge, 'number');
   assert.equal((await api('stop')).status, 404, 'stop is POST only');
-  // A second daemon on the same folder is refused and leaves daemon.json alone.
-  const second = spawnSync(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir], { encoding: 'utf8' });
-  assert.equal(second.status, 3);
+  // A second daemon on the same folder is refused and leaves daemon.json alone. Waited for without blocking the loop:
+  // a spawnSync held it for the second daemon's whole load (7 s on a loaded machine), past the server's 5 s keep-alive,
+  // so fetch then reused a socket the server had closed ("fetch failed") and the first daemon was left running.
+  const second = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir], { stdio: 'ignore' });
+  const [status] = await once(second, 'exit');
+  assert.equal(status, 3);
   assert.deepEqual(readDaemonInfo(dir), i);
   assert.equal((await api('stop', { method: 'POST' })).status, 200);
   const [code] = await once(d, 'exit');

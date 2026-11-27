@@ -504,7 +504,7 @@ test('sessions: the stream preview builds from deltas and clears when the block 
   fs.writeFileSync(path.join(dir, `${REAL}.jsonl`), JSON.stringify({
     type: 'assistant', uuid: 'a1', timestamp: '2026-11-20T10:00:00.000Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Hello' }] },
   }) + '\n');
-  transcripts.poll();
+  await transcripts.poll(); // a new session's file is looked for async: wait for the look, not for time
   await tick();
   assert.equal(take('stream').at(-1)?.clear, true);
 
