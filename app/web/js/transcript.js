@@ -74,9 +74,10 @@ const stepOpen = t => openSteps.has(stepKey(t.id)) ? ` open data-step="${esc(t.i
      truncatedTotal the full line count when out is the first 20 lines (0: not cut)
      running        a live "Running, 42s" (from startedAt, ISO or ms; plain "Running" without it)
      note           a quiet line under the running one, such as "Output shows when it finishes"
+     shell          the running line starts with the moving shell mark: the command the session runs, past 3 s (R5.6)
      exit, stopped  "Exit code N" when non-zero, "Stopped" when interrupted
    The result rows sit under the drawn guide: the first carries the corner, the rest align with it. */
-function runView({ key = "", input = "", desc = "", out = null, err = "", truncatedTotal = 0, running = false, startedAt = null, note = "", exit = null, stopped = false } = {}) {
+function runView({ key = "", input = "", desc = "", out = null, err = "", truncatedTotal = 0, running = false, startedAt = null, note = "", shell = false, exit = null, stopped = false } = {}) {
   const rows = [], row = (html, cls = "") => rows.push([html, cls]);
   if (out) row(`<span class="out">${linkText(out)}</span>`); // a URL in it is a link (an MCP server's sign-in link)
   if (err) row(`<span class="out err">${linkText(err)}</span>`);
@@ -84,7 +85,8 @@ function runView({ key = "", input = "", desc = "", out = null, err = "", trunca
   const after = [];
   if (running) {
     const at = startedAt === null || startedAt === undefined || startedAt === "" ? null : new Date(startedAt);
-    after.push([`<span class="run">Running${at && !isNaN(at) ? `, ${live(at.toISOString(), Date.now() - at)}` : ""}</span>`, "running"]);
+    const words = `<span class="run">Running${at && !isNaN(at) ? `, ${live(at.toISOString(), Date.now() - at)}` : ""}</span>`;
+    after.push(shell ? [`<span>${ind("k_shell")}${words}</span>`, "running rst"] : [words, "running"]);
     if (note) after.push([`<span class="note">${esc(note)}</span>`, "note"]);
   } else {
     if (out === "" && !err) row(`<span>No output</span>`);
@@ -100,11 +102,15 @@ function stepHTML(t) {
   if (editOf(t)) return editHTML(t);
   const o = t.out, full = fullOut.get(stepKey(t.id)), running = t.state === "running" && !o;
   /* the SDK's tool_progress carries only the elapsed time (sdk.d.ts SDKToolProgressMessage), so a
-     driven session's step says its output comes at the end; a session Synopia doesn't drive has no progress */
+     driven session's step says its output comes at the end; a session Synopia doesn't drive has no progress.
+     The command the session runs, once past 3 s (status.ts commandOf), has the shell mark on its state line, and
+     the main turn's own says how to watch it (R5.6, 2026-11-27, prototype/storyboards/working-vs-running-storyboard.html) */
+  const st = cur()?.state, c = running && st?.command?.id === t.id ? st.command : null;
+  const note = !running || !st?.driven ? "" : c && !c.agent ? "Output shows when it finishes · b, b sends it to the background to watch it" : "Output shows when it finishes";
   return runView({
     key: t.id, input: t.input || "", out: o ? (full !== undefined ? full : o.text || "") : null,
     truncatedTotal: o && o.cut && full === undefined ? +o.lines : 0,
-    running, startedAt: t.since || null, note: running && cur()?.state.driven ? "Output shows when it finishes" : "", stopped: !!(o && o.interrupted),
+    running, startedAt: t.since || c?.since || null, note, shell: !!c, stopped: !!(o && o.interrupted),
   });
 }
 function showAll(id) {
@@ -478,7 +484,17 @@ function liveLine(s, A) {
   const c = s.state.command;
   if (c && c.agent) return line("k_shell", null, "Running", `Bash(${esc(c.obj)}) ${live(new Date(c.since).toISOString(), nowish - c.since)} in ${esc(c.agent)}`, s.state.tone, " cmd");
   if (c) return line("k_shell", runningStep(s.items), "Running", "", s.state.tone, " cmd");
-  return line(s.state.mark, runningStep(s.items), s.state.word, phaseText(s));
+  const t = runningStep(s.items);
+  return line(s.state.mark, t, s.state.word, phaseText(s) || (t ? "" : modelText(s.state)));
+}
+/* what the model does, after "Thinking", while no step of the turn runs (status.ts Phase, R5.5, 2026-11-27,
+   prototype/storyboards/working-vs-running-storyboard.html scenario 2). Its thinking needs no words: the word says it. */
+function modelText(st) {
+  const d = st.status === "busy" ? st.detail : {};
+  if (d.phase === "model") return "waiting for the model";
+  if (d.phase === "reply") return "writing the reply";
+  if (d.phase === "step" && d.tool) { const n = toolName({ name: d.tool, verb: d.verb }); return `writing ${esc(n)}${d.obj ? `(${esc(d.obj)})` : ""}`; }
+  return "";
 }
 /* what the state means, after its word (status.ts: the source of each) */
 function phaseText(s) {

@@ -3,7 +3,8 @@
 //        node stream.mjs <url> <state-dir>
 // The scripted SDK streams the reply in small text deltas (6 to 14 characters every 20 ms, so rows are cut
 // before their closing pipe), after a message sent from the box (the log scrolls to the end). While it streams the check
-// resizes the viewport, scrolls up and back to the end, and switches to another session and back. Checks: no
+// resizes the viewport, scrolls up and back to the end, and switches to another session and back. Checks: the live
+// line reads "Thinking waiting for the model", then "Thinking writing the reply" (R5.5, 2026-11-27); no
 // long task over 200 ms, an evaluate answers within 500 ms all through, the streamed tables show as tables
 // while they stream, and the landed reply holds its three tables. Then a reload of the long session read from its
 // oldest item: it comes back there, and no long task over 200 ms either. Made-up data only.
@@ -47,7 +48,7 @@ if (process.argv[2] === 'make') {
   const ev = (event) => ({ message: { type: 'stream_event', parent_tool_use_id: null, event } });
   const onSend = [
     { message: { type: 'system', subtype: 'session_state_changed', state: 'running' } },
-    { after: 300, ...ev({ type: 'message_start', message: { id: 'msg_stream_demo' } }) },
+    { after: 1500, ...ev({ type: 'message_start', message: { id: 'msg_stream_demo' } }) }, // 1.5 s waiting for the model
     ev({ type: 'content_block_start', index: 0, content_block: { type: 'text', text: '' } }),
     ...deltas.map((text) => ({ after: 20, ...ev({ type: 'content_block_delta', index: 0, delta: { type: 'text_delta', text } }) })),
     { after: 200, append: [{ type: 'assistant', message: { id: 'msg_stream_demo', role: 'assistant', content: [{ type: 'text', text: REPLY }] } }] },
@@ -81,7 +82,11 @@ let slowest = 0, pinging = true;
 const pings = (async () => { while (pinging) { const t = Date.now(); await ev('__synopia.mode()'); slowest = Math.max(slowest, Date.now() - t); await sleep(100); } })();
 const long = watchLong(false);
 await ev(`(() => { const ta = document.getElementById('msg'); ta.focus(); ta.value = 'Summarise the demo run.'; ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
+// the live line names the model's phase after "Thinking" (R5.5, 2026-11-27): no word back yet, then the reply
+const liveIs = (text) => c.until(`document.querySelector('#log .liveln')?.textContent.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(text)}`, 5000);
+check('before the first block, the live line says it waits for the model', await liveIs('Thinking waiting for the model'), await ev(`document.querySelector('#log .liveln')?.textContent`));
 check('the reply streams', await c.until(`!!__synopia.cur().stream`, 5000));
+check('while it streams, the live line says it writes the reply', await liveIs('Thinking writing the reply'), await ev(`document.querySelector('#log .liveln')?.textContent`));
 const tablesWhile = async () => ev(`document.querySelectorAll('#log [data-key="stream"] .tw table').length`);
 let most = 0;
 // while it streams: resize, scroll up and back, switch away and back

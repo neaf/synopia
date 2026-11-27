@@ -16,7 +16,8 @@
 // its expanded step. The gutter marks (2026-11-26): a dot and a spinner alike, the default cursor, not selectable, not
 // copied, a click doing nothing, and on hover a small tip with the row's time ("20 Nov, …" for an earlier day). A running foreground Bash
 // of a driven session (the SDK's tool_progress: 42 s): its own line is a step, folded, that expands in place to its
-// command, "Running, 42s" ticking and "Output shows when it finishes"; no card in the panel; the live line names it and
+// command, the moving shell mark and "Running, 42s" ticking, and "Output shows when it finishes · b, b sends it to the
+// background to watch it" (2026-11-27); no card in the panel; the live line names it and
 // opens its shell view ("Shell in Claude's turn", how to see more), from which K and J go back (it has no card); its
 // result lands in the open shell view, and the open step turns into the finished view. A session Synopia doesn't drive:
 // the command and "Running", no note. A folded step line has the same height, pitch and colour for "1 Bash command",
@@ -237,7 +238,10 @@ await ev(`${OWN}.querySelector('summary').click()`);
 const timer = () => ev(`${OWN}?.querySelector('.step-out .res.running')?.textContent ?? ''`);
 check('a click expands it in place, no view opens', await until(`${OWN}.open && __synopia.view() === null`, 2000));
 const t1 = await timer();
-check('expanded: its command at once, "Running, 42s" from the SDK\'s elapsed time, "Output shows when it finishes"', /^Running, ((4|5)\ds|1m \d\ds)$/.test(t1) && (await ev(`${OWN}.querySelector('.step-out .res.note')?.textContent`)) === 'Output shows when it finishes'
+// past 3 s it is the command the session runs (R5.6, 2026-11-27): the moving shell mark on its state line, and the b, b hint
+check('expanded: its command at once, the shell mark and "Running, 42s" from the SDK\'s elapsed time, "Output shows when it finishes · b, b …"', /^Running, ((4|5)\ds|1m \d\ds)$/.test(t1)
+  && (await ev(`!!${OWN}.querySelector('.step-out .res.running.rst .ind .bounce')`))
+  && (await ev(`${OWN}.querySelector('.step-out .res.note')?.textContent`)) === 'Output shows when it finishes · b, b sends it to the background to watch it'
   && (await ev(`${OWN}.querySelector('.step-out .cmd').textContent`)) === CMD, t1);
 await sleep(2100);
 const t2 = await timer();

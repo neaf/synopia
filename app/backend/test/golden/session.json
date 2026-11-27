@@ -9,7 +9,9 @@
   "state": {
     "status": "busy",
     "since": "<time>",
-    "detail": {},
+    "detail": {
+      "phase": "model"
+    },
     "light": "green",
     "tone": "green",
     "word": "Thinking",

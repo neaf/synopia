@@ -123,8 +123,19 @@ const rule = await ev(`(() => { const l = document.querySelector('#log .liveln')
 check('the live line is on a 1px rule edge to edge through its middle, taking no space', rule.pos === 'absolute' && rule.h === '1px' && rule.bg === await ev(varColor('--line'))
   && Math.abs(rule.from) <= 0.5 && Math.abs(rule.to) <= 0.5 && Math.abs(rule.lineH) <= 0.5 && Math.abs(rule.mid) <= 0.01 && rule.under.every((x) => x === rule.panel), JSON.stringify(rule));
 check('the live line keeps its word (the Bash has run past 3 s: Running), without the "queued" sentence', await ev(`(() => { const l = document.querySelector('#log .liveln'); return /^Running Bash/.test(l.textContent) && !/queued/i.test(l.textContent); })()`), await ev(`document.querySelector('#log .liveln')?.textContent`));
-check('the sidebar says how many wait beside the running command, the shell mark (2026-11-27)', await ev(`/Running a command, \\d+(m \\d+)?s, 2 messages queued/.test(document.querySelector('.row[data-id="${A}"]').textContent) && !!document.querySelector('.row[data-id="${A}"] .r-side .bounce')`),
+check('the sidebar says how many wait beside the running command, and keeps the blue queued centre (2026-11-27)', await ev(`(() => { const r = document.querySelector('.row[data-id="${A}"]'), m = r.querySelector('.r-side');
+  return /Running a command, \\d+(m \\d+)?s, 2 messages queued/.test(r.textContent) && m.innerHTML.includes('fill="var(--mk-0550AE)"') && !!m.querySelector('.rot') && !m.querySelector('.bounce'); })()`),
   await ev(`document.querySelector('.row[data-id="${A}"]').textContent`));
+check('the live line keeps the shell mark beside the queue', await ev(`!!document.querySelector('#log .liveln.cmd > .g .bounce')`));
+// the running step, expanded (R5.6, 2026-11-27): its state line starts with the moving shell mark, the note says how to watch it
+await ev(`(() => { const d = document.querySelector('#log details.step[data-step="toolu_q1"]:not(.live)'); d.closest('details.fold').open = true; d.open = true; })()`);
+await sleep(300);
+const stl = await ev(`(() => { const o = document.querySelector('#log details.step[data-step="toolu_q1"]:not(.live) .step-out'), s = o?.querySelector('.res.rst');
+  return s && { text: s.textContent.trim(), bounce: !!s.querySelector('.ind .bounce'), note: o.querySelector('.res.note')?.textContent.trim() }; })()`);
+check('an expanded running command past 3 s: the shell mark on its state line, and the b, b hint', !!stl && stl.bounce && /^Running, \d+(m \d+)?s$/.test(stl.text)
+  && stl.note === 'Output shows when it finishes · b, b sends it to the background to watch it', JSON.stringify(stl));
+await ev(`(() => { const d = document.querySelector('#log details.step[data-step="toolu_q1"]:not(.live)'); d.open = false; d.closest('details.fold').open = false; })()`); // as it was, for the checks below
+await sleep(300);
 check('the empty box says how many wait', (await placeholder()) === "2 waiting for Claude's next step", await placeholder());
 await shot('queued-two.png');
 check('a draft goes in the box, insert mode', (await typeDraft(DRAFT)) === 'insert');

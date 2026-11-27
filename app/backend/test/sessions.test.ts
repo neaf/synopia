@@ -460,7 +460,7 @@ test('sessions: the process passes every message to the status: compacting, queu
   await tick();
   const s = take('session').at(-1) as { state: { status: string; detail: { queued?: number } } };
   assert.equal(s.state.status, 'busy');
-  assert.deepEqual(s.state.detail, { queued: 1 });
+  assert.deepEqual(s.state.detail, { queued: 1, phase: 'model' });
   emit(q.calls[0], { type: 'assistant', parent_tool_use_id: null, error: 'authentication_failed', user_message_uuids: [Q_SENT], message: { content: [] } });
   emit(q.calls[0], { type: 'system', subtype: 'session_state_changed', state: 'idle' });
   await tick();
