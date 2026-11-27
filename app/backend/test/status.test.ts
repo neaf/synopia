@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { SessionStatus, transcriptStatus, outcomeOf, restored, sessionState, badgeOf, BadgeCounter, quitSummary, commandOf, backgroundOf, lastWordsMs, waitedStep, COMMAND_MS, REPORT_MS } from '../src/status.ts';
+import { SessionStatus, transcriptStatus, outcomeOf, restored, sessionState, badgeOf, BadgeCounter, quitSummary, commandOf, backgroundOf, lastWordsMs, waitedStep, writingObj, COMMAND_MS, REPORT_MS } from '../src/status.ts';
 import type { StatusEntry, StateFacts, Status, StatusDetail, Thread } from '../src/status.ts';
 import { Transcripts } from '../src/transcripts.ts';
 import { Publisher } from '../src/publisher.ts';
@@ -248,7 +248,7 @@ test('status: retries that ran out fail the turn with its sentence', () => {
   assert.equal(s.status, 'failed');
   assert.deepEqual(s.detail, { error: 'API Error: 503 Service Unavailable' });
   s.turnStarted();
-  assert.deepEqual(s.detail, {}, 'a new turn drops it');
+  assert.deepEqual(s.detail, { phase: 'model' }, 'a new turn drops it; it waits for the model');
 });
 
 test('status: needs you wins over signed out and every turn state', () => {
@@ -353,6 +353,41 @@ test('status: no updates waits out an announced retry delay first', () => {
   assert.equal(s.status, 'stale');
 });
 
+test('status: the model\'s phase from the SDK\'s messages, main thread only (R5.5, 2026-11-27)', () => {
+  const { s, msg } = clocked();
+  const ev = (event: object, parent: string | null = null) => msg({ type: 'stream_event', parent_tool_use_id: parent, event });
+  const block = (type: string, more: object = {}) => ev({ type: 'content_block_start', index: 0, content_block: { type, ...more } });
+  const json = (partial_json: string) => ev({ type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json } });
+  ev({ type: 'message_start' });
+  assert.equal(s.detail.phase, undefined, 'no turn, no phase');
+  s.turnStarted();
+  assert.deepEqual(s.detail, { phase: 'model' }, 'waiting for the model');
+  ev({ type: 'message_start' });
+  block('thinking');
+  assert.equal(s.detail.phase, 'thinking');
+  block('text');
+  assert.equal(s.detail.phase, 'reply');
+  block('thinking');
+  ev({ type: 'content_block_start', index: 1, content_block: { type: 'text' } }, 'toolu_sub');
+  assert.equal(s.detail.phase, 'thinking', 'a subagent\'s block is not the main turn\'s');
+  block('tool_use', { name: 'Edit', id: 'toolu_1', input: {} });
+  assert.deepEqual(s.detail, { phase: 'step', tool: 'Edit', verb: 'Edited', obj: '' }, 'its target is not written yet');
+  json('{"file_path": "/Users/someone/dev/demo-app/CHANGE');
+  assert.equal(s.detail.obj, '', 'a field that is not complete');
+  json('LOG.md", "old_string": "## 2.4');
+  assert.deepEqual(s.detail, { phase: 'step', tool: 'Edit', verb: 'Edited', obj: 'CHANGELOG.md' }, 'a file by its name');
+  msg({ type: 'user', parent_tool_use_id: null, message: { role: 'user', content: [] } });
+  assert.deepEqual(s.detail, { phase: 'model' }, 'its result went back: the next request');
+  block('tool_use', { name: 'mcp__github__create_pull_request' });
+  assert.deepEqual(s.detail, { phase: 'step', tool: 'mcp__github__create_pull_request', verb: 'github', obj: '' });
+  msg({ type: 'system', subtype: 'status', status: 'requesting' });
+  assert.equal(s.detail.phase, 'model');
+  s.result(ok);
+  assert.equal(s.detail.phase, undefined, 'the turn is over');
+  assert.equal(writingObj('Bash', '{"command": "npm run docs:build", "description": "Build the docs"'), 'Build the docs');
+  assert.equal(writingObj('Write', '{"file_path": "/tmp/a\\"b.md"'), 'a"b.md', 'escapes decoded');
+});
+
 test('status: a message sent during a turn is queued until a reply lists its uuid', () => {
   const { s, seen, msg } = clocked();
   s.pushed('u-first');
@@ -360,16 +395,16 @@ test('status: a message sent during a turn is queued until a reply lists its uui
   assert.equal(seen.at(-1)?.detail?.queued, undefined, 'the message that starts a turn is not queued');
   s.pushed('u-2');
   s.pushed('u-3');
-  assert.deepEqual(seen.at(-1)?.detail, { queued: 2 });
+  assert.deepEqual(seen.at(-1)?.detail, { queued: 2, phase: 'model' });
   msg({ ...reply, user_message_uuid: 'u-2', user_message_uuids: ['u-2'] });
-  assert.deepEqual(s.detail, { queued: 1 });
+  assert.deepEqual(s.detail, { queued: 1, phase: 'model' });
   msg({ type: 'result', subtype: 'success', is_error: false, queued_turn_count: 0 });
-  assert.deepEqual(s.detail, {}, 'the result says none is left');
+  assert.deepEqual(s.detail, { phase: 'model' }, 'the result says none is left');
   s.pushed('u-4');
   s.setPending(1);
   assert.deepEqual(s.detail, {}, 'needs you shows no queued count');
   s.setPending(0);
-  assert.deepEqual(s.detail, { queued: 1 });
+  assert.deepEqual(s.detail, { queued: 1, phase: 'model' });
   s.stateChanged('idle');
   assert.deepEqual(s.detail, {}, 'the turn end empties it');
 });
@@ -479,9 +514,9 @@ test('state: stopped by you is the stop marker on your turn, not a turned-down t
 });
 
 test('state: thinking while the main turn waits on the model, running a command once its Bash step has run 3 s (R8.2, 2026-11-27)', () => {
-  const command = { since: 7, obj: 'Remove the worktree' };
+  const command = { id: 'b1', since: 7, obj: 'Remove the worktree' };
   assert.deepEqual(show('busy', { command }), ['green', 'green', 'Running a command', 'k_shell']);
-  assert.deepEqual(show('busy', { command }, { queued: 1 }), ['green', 'green', 'Running a command', 'k_shell'], 'the shell mark over the queued arc');
+  assert.deepEqual(show('busy', { command }, { queued: 1 }), ['green', 'green', 'Running a command', 'queued'], 'a queued message keeps the blue centre, a command running too');
   assert.deepEqual(sessionState({ status: 'busy', at: 0 }, facts({ command: { ...command, agent: 'Draft the notes' } })).command, { ...command, agent: 'Draft the notes' });
   assert.deepEqual(show('compacting', { command }), ['green', 'green', 'Compacting', 'compact'], 'a phase of the turn wins');
   assert.deepEqual(show('stale', { command }), ['green', 'grey', 'No updates', 'stale']);
@@ -522,7 +557,7 @@ test('commandOf: the Bash step the main turn waits on, or its foreground subagen
   const at = (t: Thread, ms: number, s = since) => commandOf(t, s, T0 + ms);
   const own = thread([{ id: 'u', k: 'you', ts: iso(0), text: 'go' }, step('b1', 'Bash', 1000)]);
   assert.deepEqual(at(own, 3000), { command: null, due: T0 + 1000 + COMMAND_MS }, 'under 3 s: the arc, and when it gets there');
-  assert.deepEqual(at(own, 4000), { command: { since: T0 + 1000, obj: 'Bash b1' }, due: null });
+  assert.deepEqual(at(own, 4000), { command: { id: 'b1', since: T0 + 1000, obj: 'Bash b1' }, due: null });
   assert.deepEqual(at(own, 4000, (it) => (it.id === 'b1' ? T0 + 2500 : since(it))), { command: null, due: T0 + 2500 + COMMAND_MS }, 'tool_progress: from the Allow once');
   assert.deepEqual(at(thread([step('b1', 'Bash', 0, 'done')]), 9000), { command: null, due: null }, 'its result came');
   assert.deepEqual(at(thread([step('m1', 'mcp__github__create_pull_request', 0), step('w1', 'WebFetch', 0)]), 9000).command, null, 'MCP and web tools keep the arc');
@@ -531,9 +566,9 @@ test('commandOf: the Bash step the main turn waits on, or its foreground subagen
   // a foreground subagent that runs a command, and one a level deeper
   const deep = thread([step('d1', 'Bash', 2000)]);
   const sub = thread([step('s1', 'Read', 1000, 'done'), step('s2', 'Bash', 1500)]);
-  assert.deepEqual(at(thread([step('a1', 'Agent', 0, 'running', { toolUseId: 'a1' })], { a1: [sub, 'Draft the notes'] }), 9000).command, { since: T0 + 1500, obj: 'Bash s2', agent: 'Draft the notes' });
+  assert.deepEqual(at(thread([step('a1', 'Agent', 0, 'running', { toolUseId: 'a1' })], { a1: [sub, 'Draft the notes'] }), 9000).command, { id: 's2', since: T0 + 1500, obj: 'Bash s2', agent: 'Draft the notes' });
   const mid = thread([step('a2', 'Agent', 1000, 'running', { toolUseId: 'a2' })], { a2: [deep, 'Check the links'] });
-  assert.deepEqual(at(thread([step('a1', 'Agent', 0, 'running', { toolUseId: 'a1' })], { a1: [mid, 'Draft the notes'] }), 9000).command, { since: T0 + 2000, obj: 'Bash d1', agent: 'Check the links' });
+  assert.deepEqual(at(thread([step('a1', 'Agent', 0, 'running', { toolUseId: 'a1' })], { a1: [mid, 'Draft the notes'] }), 9000).command, { id: 'd1', since: T0 + 2000, obj: 'Bash d1', agent: 'Check the links' });
   assert.deepEqual(at(thread([step('a1', 'Agent', 0, 'running', { toolUseId: 'a1' })], { a1: [thread([step('s1', 'Grep', 0)]), 'x'] }), 9000).command, null, 'the subagent thinks or reads');
   assert.equal(waitedStep([step('b1', 'Bash', 0), { id: 'c', k: 'claude', ts: iso(1), text: 'Done.' }])?.id, 'b1', 'words after a step it still waits on');
 });

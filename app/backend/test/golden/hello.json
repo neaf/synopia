@@ -161,7 +161,9 @@
       "state": {
         "status": "busy",
         "since": "<time>",
-        "detail": {},
+        "detail": {
+          "phase": "reply"
+        },
         "light": "green",
         "tone": "green",
         "word": "Thinking",

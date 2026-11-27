@@ -32,7 +32,9 @@
 // run COMMAND_MS (its own newest step, or that of a foreground subagent it waits on, at any depth), the moving
 // shell mark and "Running a command, <time>" (commandOf). Its time counts from the SDK's tool_progress (the
 // elapsed seconds, so it starts at your Allow once), else from its tool_use; publisher.ts flushes again when
-// the step reaches COMMAND_MS.
+// the step reaches COMMAND_MS. 2026-11-27: the command's `id` is its step's, whose expanded state line takes the
+// shell mark too; a queued message keeps the blue-centred mark (`queued`) over the shell mark, while the live line
+// keeps the shell mark; and while the model, not a step, has the turn, `detail.phase` says what it does (Phase).
 // Background work (requirements R8.2, 2026-11-27; it replaces 2026-11-26's "your turn whatever runs in the
 // background"): with the main turn over and Claude's background work running (subagents, forks, background
 // shells, monitors), or a job that ended with a report Claude hasn't read yet, the session is idle: the still
@@ -70,7 +72,9 @@
 // running, with the flag, till their turns end or `idle` comes.
 // `at` is the backend's clock when the status last changed (for stale: when the last message
 // came); the caller stores it.
+import path from 'node:path';
 import type { SDKAssistantMessageError, SDKMessage } from '@anthropic-ai/claude-agent-sdk';
+import { toolLine } from './transcript.ts';
 import type { Item, PendingAsk } from './transcript.ts';
 
 export type Status = 'busy' | 'idle' | 'waiting' | 'stopped' | 'failed' | 'signedout' | 'refreshing' | 'stale' | 'retrying' | 'compacting';
@@ -84,7 +88,13 @@ export type Takeover = 'waiting' | 'taking';
 // external: the status is another process's, read from the transcript (its main turn, or its question
 // or plan), not Synopia's own process's: publisher.ts sends the session as not `driven`.
 export type Retry = { attempt: number; max: number; at: number; text: string };
-export type StatusDetail = { queued?: number; retry?: Retry; error?: string; terminal?: number; takeover?: Takeover; external?: true };
+// phase: what the main turn's model does while thinking (phaseOf); tool, verb, obj: the step it writes, for `step`.
+export type StatusDetail = { queued?: number; retry?: Retry; error?: string; terminal?: number; takeover?: Takeover; external?: true; phase?: Phase; tool?: string; verb?: string; obj?: string };
+// The model's phase on the live line (R5.5, 2026-11-27, prototype/storyboards/working-vs-running-storyboard.html
+// scenario 2), from the SDK's own messages: `model` from a turn's start, a tool's result or a `system/status`
+// `requesting` until the first streamed block; then the streamed block's type: `thinking`, `reply` (text) or
+// `step` (a tool_use whose input it writes). Main thread only (no parent_tool_use_id); none outside a turn.
+export type Phase = 'model' | 'thinking' | 'reply' | 'step';
 export type StatusEntry = { status: Status; at: number; detail?: StatusDetail };
 
 // 15 min: longer than the Bash tool's longest timeout (10 min), the longest a foreground tool
@@ -175,6 +185,8 @@ export class SessionStatus {
   private refreshing = false; // the folder's credential refresh command runs (creds.ts)
   private errorText = ''; // the sentence of the failed turn or the expired sign-in
   private queued: string[] = []; // uuids pushed during a turn, not yet listed by a reply
+  private phase: Phase | null = null; // what the main turn's model does (Phase)
+  private writing: { name: string; json: string; verb: string; obj: string } | null = null; // the step it writes
   private last: number; // when the last SDK message came (or the turn started, or a card was answered)
   private staleMs: number;
   private timer: Timer;
@@ -216,6 +228,7 @@ export class SessionStatus {
     this.signedOut = false;
     this.errorText = '';
     this.last = this.now();
+    this.setPhase('model');
     this.update();
   }
 
@@ -232,6 +245,7 @@ export class SessionStatus {
     this.last = this.now();
     const seen = uuidsOf(m);
     if (seen.length) this.queued = this.queued.filter((q) => !seen.includes(q));
+    if (m.parent_tool_use_id == null) this.phaseFrom(m);
     if (m.type === 'assistant' || m.type === 'stream_event') {
       const err = m.error as SDKAssistantMessageError | undefined;
       if (err && AUTH_ERRORS.includes(err)) {
@@ -262,7 +276,10 @@ export class SessionStatus {
   stateChanged(state: string): void {
     this.flag = true;
     if (state === 'running' || state === 'requires_action') {
-      if (!this.resulted) this.running = true; // after the result it is background work, not the main turn
+      if (!this.resulted) { // after the result it is background work, not the main turn
+        if (!this.running) this.setPhase('model');
+        this.running = true;
+      }
     } else if (state === 'idle') {
       this.turnOver();
       this.resulted = false;
@@ -383,6 +400,39 @@ export class SessionStatus {
     this.compacting = false;
     this.retry = null;
     this.queued = [];
+    this.setPhase(null);
+  }
+
+  private setPhase(p: Phase | null): void {
+    this.phase = p;
+    if (p !== 'step') this.writing = null;
+  }
+
+  // The model's phase from one main-thread message (Phase): a stream_event's block, a tool's result, a request.
+  private phaseFrom(m: Loose): void {
+    if (!this.running) return; // a late message after the turn's end opens no phase
+    if (m.type === 'user') return this.setPhase('model'); // a tool's result went back: the next request
+    if (m.type === 'system' && m.subtype === 'status' && m.status === 'requesting') return this.setPhase('model');
+    if (m.type !== 'stream_event') return;
+    const ev = (m.event ?? {}) as { type?: string; content_block?: { type?: string; name?: unknown }; delta?: { type?: string; partial_json?: unknown } };
+    if (ev.type === 'message_start') return this.setPhase('model');
+    if (ev.type === 'content_block_start') {
+      const t = ev.content_block?.type;
+      if (t === 'thinking' || t === 'redacted_thinking') return this.setPhase('thinking');
+      if (t === 'text') return this.setPhase('reply');
+      if (t === 'tool_use' || t === 'server_tool_use') {
+        const name = typeof ev.content_block?.name === 'string' ? ev.content_block.name : '';
+        this.setPhase('step');
+        this.writing = { name, json: '', verb: toolLine(name, {}, '')[0], obj: '' };
+      }
+      return;
+    }
+    if (ev.type === 'content_block_delta' && ev.delta?.type === 'input_json_delta' && this.writing && typeof ev.delta.partial_json === 'string') {
+      const w = this.writing;
+      if (w.obj || w.json.length > WRITING_SCAN) return; // found, or past where a target would be
+      w.json += ev.delta.partial_json;
+      w.obj = writingObj(w.name, w.json);
+    }
   }
 
   // Needs you wins; then signed out; then, while a turn runs: no updates, rate limited,
@@ -397,6 +447,10 @@ export class SessionStatus {
           : stale ? 'stale' : this.retry ? 'retrying' : this.compacting ? 'compacting' : 'busy';
     const detail: StatusDetail = {};
     if (next === 'busy' && this.queued.length) detail.queued = this.queued.length;
+    if (next === 'busy' && this.phase) {
+      detail.phase = this.phase;
+      if (this.writing) Object.assign(detail, { tool: this.writing.name, verb: this.writing.verb, obj: this.writing.obj });
+    }
     if (next === 'retrying' && this.retry) detail.retry = { attempt: this.retry.attempt, max: this.retry.max, at: this.retry.at, text: this.retryText() };
     const why = this.signedOut && this.retry ? this.retryText() : this.errorText;
     if ((next === 'signedout' || next === 'refreshing' || next === 'failed') && why) detail.error = why;
@@ -443,6 +497,22 @@ export function transcriptStatus(r: Running): Status {
   return r.ask ? 'waiting' : r.turn ? 'busy' : 'idle';
 }
 
+// 4000 characters: a step's target (a path, a description, a pattern) comes first in its input, so a partial input
+// this long with none found has none to find; the rest (a file's content) isn't scanned.
+const WRITING_SCAN = 4000;
+const STRING_FIELD = /"([A-Za-z_]+)"\s*:\s*"((?:[^"\\]|\\.)*)"/g;
+// The target of a step whose input the model still writes (Phase `step`): from the string fields of its partial
+// input_json_delta text that are complete, as the step's own line names it (transcript.ts toolLine); a file by its
+// name alone ("writing Edit(CHANGELOG.md)"). Empty until a field it names is complete.
+export function writingObj(name: string, json: string): string {
+  const input: Record<string, string> = {};
+  for (const [, k, v] of json.matchAll(STRING_FIELD)) {
+    try { input[k] = JSON.parse(`"${v}"`) as string; } catch { /* a cut escape: not complete */ }
+  }
+  const obj = toolLine(name, input, '')[1];
+  return (input.file_path || input.notebook_path) && obj ? path.basename(obj) : obj;
+}
+
 function num(v: unknown): number {
   return typeof v === 'number' && Number.isFinite(v) ? v : 0;
 }
@@ -454,7 +524,7 @@ function uuidsOf(m: Loose): string[] {
 }
 
 function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
-  return a.queued === b.queued && a.terminal === b.terminal && a.takeover === b.takeover && a.external === b.external && a.error === b.error && a.retry?.attempt === b.retry?.attempt && a.retry?.max === b.retry?.max && a.retry?.at === b.retry?.at && a.retry?.text === b.retry?.text;
+  return a.queued === b.queued && a.phase === b.phase && a.tool === b.tool && a.obj === b.obj && a.terminal === b.terminal && a.takeover === b.takeover && a.external === b.external && a.error === b.error && a.retry?.attempt === b.retry?.attempt && a.retry?.max === b.retry?.max && a.retry?.at === b.retry?.at && a.retry?.text === b.retry?.text;
 }
 
 // ---------- what the page shows: the one derivation ----------
@@ -469,8 +539,8 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //            4 of 10", "Compacting", "Refreshing credentials…"). "Needs you, sign-in expired": signed out
 //            (2026-11-26). "Needs you, a command waits for input": your `!` command waits for input (bang.ts, pty.ts
 //            InputWatch; R8.2, 2026-11-26).
-//   mark     the session mark's key (marks.js): `k_shell` while a command runs, `s_agent` (the still agent mark)
-//            while only background work runs (2026-11-27).
+//   mark     the session mark's key (marks.js): `k_shell` while a command runs, `queued` over it with a message
+//            queued, `s_agent` (the still agent mark) while only background work runs (2026-11-27).
 //   command  the Bash step the main turn waits on, once it has run COMMAND_MS (commandOf): its start (ms), its
 //            description, and the foreground subagent that runs it; null otherwise.
 //   background  how many of Claude's background jobs run (backgroundOf), whatever the status.
@@ -485,8 +555,9 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //            nor a terminal that holds the session. Only then are Esc Esc, b b and bash mode offered.
 export type Light = 'red' | 'amber' | 'green';
 export type Needs = 'question' | 'permission' | 'plan' | 'signin' | 'input';
-// since: when the command started (ms); obj: its description or command; agent: the foreground subagent that runs it.
-export type Command = { since: number; obj: string; agent?: string };
+// id: its step's item id (the expanded step's state line takes the shell mark, R5.6, 2026-11-27); since: when the
+// command started (ms); obj: its description or command; agent: the foreground subagent that runs it.
+export type Command = { id: string; since: number; obj: string; agent?: string };
 export type SessionState = {
   status: Status; since: number; detail: StatusDetail;
   light: Light; tone: Light | 'grey'; word: string; mark: string;
@@ -534,7 +605,8 @@ export function sessionState(e: { status: Status; at: number; detail?: StatusDet
       : resting ? (running ? `Idle, ${running} running in the background` : 'Idle')
         : status === 'failed' ? 'Failed' : stopped ? 'Stopped' : 'Your turn';
   const tone: Light | 'grey' = light === 'red' ? 'red' : status === 'retrying' ? 'amber' : status === 'stale' || resting ? 'grey' : light;
-  const mark = light === 'red' ? 'pause' : phase ? phase.mark : light === 'green' ? (command ? 'k_shell' : detail.queued ? 'queued' : 'work')
+  // a message queued keeps the blue centre, while a command runs too (2026-11-27): the live line keeps the shell mark
+  const mark = light === 'red' ? 'pause' : phase ? phase.mark : light === 'green' ? (detail.queued ? 'queued' : command ? 'k_shell' : 'work')
     : resting ? 's_agent' : status === 'failed' ? 'failed' : 'stopped';
   return { status, since: e.at, detail, light, tone, word, mark, command, background: running, resting, stopped, needsYou, review: f.review, driven: f.driven };
 }
@@ -567,7 +639,7 @@ export function commandOf(main: Thread, since: (it: Item) => number | null, now:
       const at = since(step);
       if (at === null) break;
       if (now - at < COMMAND_MS) return { command: null, due: at + COMMAND_MS };
-      return { command: { since: at, obj: step.obj ?? '', ...(agent ? { agent } : {}) }, due: null };
+      return { command: { id: step.id, since: at, obj: step.obj ?? '', ...(agent ? { agent } : {}) }, due: null };
     }
     if (step.name !== 'Agent' && step.name !== 'Task') break;
     const child = thread.child(step.toolUseId ?? step.id);

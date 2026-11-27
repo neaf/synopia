@@ -460,7 +460,7 @@ test('sessions: the process passes every message to the status: compacting, queu
   await tick();
   const s = take('session').at(-1) as { state: { status: string; detail: { queued?: number } } };
   assert.equal(s.state.status, 'busy');
-  assert.deepEqual(s.state.detail, { queued: 1 });
+  assert.deepEqual(s.state.detail, { queued: 1, phase: 'model' });
   emit(q.calls[0], { type: 'assistant', parent_tool_use_id: null, error: 'authentication_failed', user_message_uuids: [Q_SENT], message: { content: [] } });
   emit(q.calls[0], { type: 'system', subtype: 'session_state_changed', state: 'idle' });
   await tick();
@@ -504,7 +504,7 @@ test('sessions: the stream preview builds from deltas and clears when the block 
   fs.writeFileSync(path.join(dir, `${REAL}.jsonl`), JSON.stringify({
     type: 'assistant', uuid: 'a1', timestamp: '2026-11-20T10:00:00.000Z', message: { id: 'msg_1', role: 'assistant', content: [{ type: 'text', text: 'Hello' }] },
   }) + '\n');
-  transcripts.poll();
+  await transcripts.poll(); // a new session's file is looked for async: wait for the look, not for time
   await tick();
   assert.equal(take('stream').at(-1)?.clear, true);
 

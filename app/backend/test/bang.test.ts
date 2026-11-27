@@ -60,32 +60,46 @@ test('bang: output past the cap is cut at 30,000 characters together', async () 
   assert.equal(small.run.out.length, 100);
 });
 
+// Waits for a condition, checked every 10 ms: the tests below wait on what the shell did, never on a guess at how
+// long it takes to start (under load a fixed 200 ms read a file not written yet, or killed it before its trap).
+const waitUntil = async (ok: () => boolean, what: string, ms = 10_000) => {
+  const end = Date.now() + ms;
+  while (!ok()) {
+    if (Date.now() > end) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+};
+const gone = (pid: number) => { try { process.kill(pid, 0); return false; } catch { return true; } };
+
 test('bang: kill ends the whole group (TERM), and KILL follows for what ignores TERM', async () => {
   const dir = tmp();
   let bang!: Bang;
   const done = new Promise<BangRun>((resolve) => {
-    bang = new Bang({ id: ID, cmd: `echo $$ > pid; sleep 30 & echo $! > child; wait`, cwd: dir, shell: '/bin/sh', onUpdate: () => {}, onDone: (r) => resolve({ ...r }) });
+    bang = new Bang({ id: ID, cmd: `sleep 30 & echo $! > child.tmp; mv child.tmp child; wait`, cwd: dir, shell: '/bin/sh', onUpdate: () => {}, onDone: (r) => resolve({ ...r }) });
   });
-  await new Promise((r) => setTimeout(r, 200));
-  const child = Number(fs.readFileSync(path.join(dir, 'child'), 'utf8'));
+  const file = path.join(dir, 'child');
+  await waitUntil(() => fs.existsSync(file), 'the background child'); // written whole, then moved into place
+  const child = Number(fs.readFileSync(file, 'utf8'));
   bang.kill();
   const r = await done;
   assert.equal(r.interrupted, true);
   assert.equal(r.exit, 143, '128 + SIGTERM');
-  await new Promise((res) => setTimeout(res, 100));
-  assert.throws(() => process.kill(child, 0), 'its background child went with the group');
+  await waitUntil(() => gone(child), 'its background child to go with the group');
 
   const dir2 = tmp();
   let b2!: Bang;
-  const t0 = Date.now();
+  let ready!: () => void;
+  const trapped = new Promise<void>((res) => { ready = res; });
   const done2 = new Promise<BangRun>((resolve) => {
-    b2 = new Bang({ id: ID, cmd: `trap '' TERM; echo ready; while :; do sleep 0.05; done`, cwd: dir2, shell: '/bin/sh', killAfterMs: 300, onUpdate: () => {}, onDone: (r) => resolve({ ...r }) });
+    b2 = new Bang({ id: ID, cmd: `trap '' TERM; echo ready; while :; do sleep 0.05; done`, cwd: dir2, shell: '/bin/sh', tickMs: 5, killAfterMs: 300,
+      onUpdate: (u) => { if (u.out.includes('ready')) ready(); }, onDone: (r) => resolve({ ...r }) });
   });
-  await new Promise((r) => setTimeout(r, 200));
+  await trapped; // TERM is ignored from here on
+  const t0 = Date.now();
   b2.kill();
   const r2 = await done2;
   assert.equal(r2.exit, 137, '128 + SIGKILL');
-  assert.ok(Date.now() - t0 >= 450, 'after the KILL delay');
+  assert.ok(Date.now() - t0 >= 295, 'after the KILL delay');
 });
 
 test('bang: a folder that is gone fails to start', async () => {

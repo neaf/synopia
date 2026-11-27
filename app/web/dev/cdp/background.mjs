@@ -152,7 +152,8 @@ const upsert = (list) => ev(`(s => __synopia.inject({ t: 'items', sid: '${A}', a
 const iso = new Date().toISOString();
 await upsert([{ id: 'toolu_bfg', k: 'tool', ts: iso, name: 'Agent', verb: 'Agent', obj: 'Look around the demo folder', state: 'done', toolUseId: 'toolu_bfg' }]);
 await upsert([{ id: 'b-u2', k: 'you', ts: iso, text: 'And the changelog?' }]);
-check('a new turn thinking, a background subagent from before: just "Thinking"', await c.until(`document.querySelector('#log .liveln')?.textContent.trim() === 'Thinking'`), await liveText());
+// no step named: "Thinking" and the model's phase only (R5.5, 2026-11-27)
+check('a new turn thinking, a background subagent from before: just "Thinking waiting for the model"', await c.until(`/^Thinking( waiting for the model)?$/.test(document.querySelector('#log .liveln')?.textContent.replace(/\\s+/g, ' ').trim() ?? '')`), await liveText());
 await ruleClear('"Thinking" alone');
 await upsert([{ id: 'toolu_bnew', k: 'tool', ts: iso, name: 'Bash', verb: 'Bash', obj: 'git log -5', state: 'running', toolUseId: 'toolu_bnew' }]);
 check('its foreground Bash: Bash(…), no Agent( and no kind tag', await c.until(`document.querySelector('#log .liveln')?.textContent.trim() === 'Thinking Bash(git log -5)'`)

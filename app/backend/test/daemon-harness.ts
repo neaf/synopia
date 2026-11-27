@@ -51,7 +51,10 @@ export async function startDaemon(args: string[], opts: { stateDir?: string; mai
   const info = await Promise.race([
     waitFor(() => { const i = readDaemonInfo(stateDir); return i?.pid === child.pid ? i : null; }, 20_000, 'daemon.json'),
     exited.then(([code]) => { throw new Error(`the daemon exited with ${code} before it was ready`); }),
-  ]);
+  ]).catch((e) => {
+    child.kill('SIGKILL'); // never ready: a daemon left running keeps the test file's process, and the whole run, alive
+    throw e;
+  });
   return {
     child, info, stateDir,
     log: () => { try { return readFileSync(join(stateDir, 'backend.log'), 'utf8'); } catch { return ''; } },
