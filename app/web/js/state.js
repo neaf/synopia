@@ -6,7 +6,7 @@
    shell or monitor by its tool use id, shown in it; null for the main conversation): everything else calls select() or selectView(). `mounted` is the
    view on screen, which transcript.js renderConv sets once it has built that view's frame. */
 /* `layout`: the sidebar's groups, the backend's (layout.ts), replaced whole by `hello`, `layout` and a `session` with `replaces` */
-export const store = { sessions: new Map(), layout: { groups: [], others: [] }, menu: {}, pending: new Map(), ui: { connected: false } };
+export const store = { sessions: new Map(), layout: { groups: [], others: [] }, menu: {}, harness: {}, pending: new Map(), ui: { connected: false } };
 /* every session in the server's order, the same objects as in store.sessions */
 export let data = [];
 export let current = null;
@@ -169,3 +169,6 @@ export function applyPending(m) {
 export function applyStream(m) { const s = store.sessions.get(m.sid); if (s) s.stream = m.clear ? null : m.text; return s; }
 export function applyLayout(m) { store.layout = m.layout; }
 export function applyMenu(m) { store.menu[m.cwd] = { commands: m.commands || [], models: m.models || [], aliases: m.aliases || {} }; }
+/* the rules assessment of a folder (assess.ts), the backend's, whole per folder; rules.js draws it */
+export function applyHarness(m) { store.harness[m.cwd] = m; }
+export const harnessOf = s => (s && store.harness[s.cwd]) || null;

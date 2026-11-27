@@ -9,7 +9,8 @@
 //   messages now"): backgroundTasks takes the queued messages into the running turn, a plain
 //   interrupt (no cancelQueued) runs them next as one turn, and a `priority: 'now'` message is
 //   taken in at once.
-// - The writer's one-shot call gets the script's `writer` reply, else a failed result. The idle
+// - The writer's one-shot call gets the script's `writer` reply, else a failed result; the rules
+//   assessment's (assess.ts, told apart by its system prompt) the script's `assess`. The idle
 //   menu probe answers from the script's `menu`.
 // - A query's `plugins` load as the CLI's do: listed in init, their skills in the command list as
 //   `<plugin>:<skill>`, and a bare row `skillOverrides` turns off left out (pluginsOf, commandsOf).
@@ -32,6 +33,7 @@ import { randomUUID } from 'node:crypto';
 import type { CanUseTool, McpServerStatus, ModelInfo, Options, SDKMessage, SDKSessionInfo, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import { CANCEL_QUEUED } from '../src/sdk.ts';
 import { callServed } from '../src/agent-tools.ts';
+import { SYSTEM_PROMPT as ASSESS_PROMPT } from '../src/assess.ts';
 import type { ListFn, QueryFn, QueryLike, Sdk } from '../src/sdk.ts';
 import type { McpRunner } from '../src/mcp.ts';
 import type { Probe, EndDeps } from '../src/cli-terminals.ts';
@@ -70,6 +72,9 @@ export type Script = {
   home?: string; // `~` for paths
   menu?: { commands: SlashCommand[]; models: ModelInfo[] };
   writer?: { title: string; now: string }; // the writer's reply; without it every call fails
+  // the rules assessment's reply (assess.ts), after `ms` (default 0); its quotes must be in the fixture's files.
+  // Without it every assessment fails.
+  assess?: { reply: unknown; ms?: number };
   onSend?: Step[]; // for sessions with no onSend of their own
   sessions: Record<string, SessionScript>;
   // MCP servers every query reports (status: connected, needs-auth, failed, pending, disabled; kind:
@@ -503,6 +508,19 @@ function writer(env: Scripted): QueryLike {
   };
 }
 
+// The rules assessment's one-shot call: the script's reply after its delay, else a failed result.
+function assessment(env: Scripted): QueryLike {
+  const a = env.script.assess;
+  return {
+    async *[Symbol.asyncIterator]() {
+      if (a?.ms) await new Promise((r) => setTimeout(r, a.ms));
+      yield (a
+        ? { type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(a.reply), session_id: '', uuid: randomUUID() }
+        : { type: 'result', subtype: 'error_during_execution', is_error: true, session_id: '', uuid: randomUUID() }) as unknown as SDKMessage;
+    },
+  };
+}
+
 // ---------- the whole ----------
 
 // What the scripted sessions need from Sessions (main.ts passes it once Sessions has started): an
@@ -534,7 +552,7 @@ export class Scripted {
     this.log = opts.log ?? nullLog;
     const query: QueryFn = (params) => {
       const o = params.options ?? {};
-      if (o.persistSession === false) return writer(this);
+      if (o.persistSession === false) return o.systemPrompt === ASSESS_PROMPT ? assessment(this) : writer(this);
       if (!o.canUseTool) return probe(this, params.prompt, o);
       return new ScriptedSession(this, o, params.prompt);
     };

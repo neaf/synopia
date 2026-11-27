@@ -10,6 +10,7 @@ import { drag, dragKey } from "./dnd.js";
 import { renderConv, loadEarlier, toEnd } from "./transcript.js";
 import { promptKey, askInterrupt, askBackground, askClose, askNow } from "./composer.js";
 import { qaKeys } from "./card.js";
+import { rulesKeys } from "./rules.js";
 import { openListShown, openListKey, showOpenList } from "./open-list.js";
 import { folderListKeys, folderListKey, openNewSession, showFolderList } from "./folder-list.js";
 import { previewShown, previewKey } from "./preview.js";
@@ -59,6 +60,7 @@ function sessionKey(e) {
      prompt's first key replaces it (composer.js) */
   if (promptKey(e)) return;
   if (termKey(e)) return; // a shell view's terminal in normal mode: Esc goes to the program, j/k/g/G scroll it
+  if (rulesKeys(e)) return; // the rules card while it is open: its Esc closes it (rules.js)
   if ((e.key === "Escape" && askInterrupt()) || (e.key === "b" && askBackground()) || (e.key === "x" && askClose()) || (e.key === "f" && askNow())) { e.preventDefault(); return; }
   if (qaKeys(e)) return;
   const log = document.getElementById("log"), gone = Boolean(cur()?.gone);

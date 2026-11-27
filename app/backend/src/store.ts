@@ -1,5 +1,5 @@
 // state.json: the open sessions, the layout, reviewed marks, models, session
-// rules, written text, settings and the page's ui state. Loaded once, kept in memory, and written
+// rules, written text, settings, the rules assessment and the page's ui state. Loaded once, kept in memory, and written
 // atomically (temp file, then rename) at most once per second.
 import { chmodSync, readFileSync, writeFileSync, renameSync, mkdirSync, unlinkSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,7 +13,19 @@ import type { Layout } from './layout.ts';
 export type OpenEntry = { id: string; cwd: string; openedAt: number; closedAt: number | null };
 // `model`: the model of new sessions when set (else the CLI's default).
 // A `newSessionCwd` an older state.json has is dropped: New session asks for the folder (R3.3).
-export type Settings = { writerModel: string; model?: string };
+// `assessModel`: the model of the rules assessment (assess.ts, plan open question 7).
+export type Settings = { writerModel: string; assessModel: string; model?: string };
+
+// The rules assessment (assess.ts, its one owner; R3.17, FR-HAR-05 to -07). `assessed`, by scope ("user", or a
+// project file's absolute path): the hash pair it was compared at and what it found. `decisions`, by conflict
+// key (assess.ts conflictKey, the hash of both quotes): your choice, with both quotes, so it holds while they do.
+export type Conflict = { key: string; topic: string; ours: string; theirs: string; line: number; why: string; merged: string };
+export type Overlap = { ours: string; theirs: string; line: number; both: string };
+export type Assessed = { rules: string; file: string; at: number; conflicts: Conflict[]; overlaps: Overlap[]; effects: string[] };
+export type Choice = 'synopia' | 'mine' | 'merged';
+export type Decision = { choice: Choice; text?: string; ours: string; theirs: string; scope: string; at: number };
+export type HarnessState = { assessed: Record<string, Assessed>; decisions: Record<string, Decision> };
+export const CHOICES: readonly Choice[] = ['synopia', 'mine', 'merged'];
 
 // The subagents marked reviewed (R10.2), newest last: the oldest go past this many.
 export const REVIEWED_MAX = 1000;
@@ -52,6 +64,7 @@ export type State = {
   // The credential refresh command of each folder (creds.ts, 2026-11-26), keyed by its absolute path (the
   // session's git root, else its folder). creds.ts is its one owner.
   refresh: Record<string, string>;
+  harness: HarnessState;
   // The page's UI state, restored after a reload, a crash or a quit (ui-state.ts).
   ui: UiState;
 };
@@ -70,8 +83,9 @@ export function defaultState(): State {
     written: {},
     ended: {},
     endedFailed: {},
-    settings: { writerModel: 'haiku' },
+    settings: { writerModel: 'haiku', assessModel: 'sonnet' },
     refresh: {},
+    harness: { assessed: {}, decisions: {} },
     ui: { sessions: {} },
   };
 }
@@ -99,6 +113,26 @@ function entries<T>(v: unknown, clean: (x: unknown) => T | undefined): Record<st
     if (c !== undefined) out[k] = c;
   }
   return out;
+}
+
+const isStr = (v: unknown): v is string => typeof v === 'string';
+const isLine = (v: unknown): v is number => isNum(v) && v >= 1;
+function listOf<T>(v: unknown, ok: (x: Record<string, unknown>) => boolean): T[] {
+  return Array.isArray(v) ? v.filter((x) => isObj(x) && ok(x)) as T[] : [];
+}
+// The harness section, each entry checked: a finding or decision of the wrong shape is dropped.
+function harnessOf(raw: Record<string, unknown>): HarnessState {
+  return {
+    assessed: entries(raw.assessed, (v) => !isObj(v) || !isStr(v.rules) || !isStr(v.file) || !isNum(v.at) ? undefined : {
+      rules: v.rules, file: v.file, at: v.at,
+      conflicts: listOf<Conflict>(v.conflicts, (c) => ['key', 'topic', 'ours', 'theirs', 'why', 'merged'].every((k) => isStr(c[k])) && isLine(c.line)),
+      overlaps: listOf<Overlap>(v.overlaps, (o) => isStr(o.ours) && isStr(o.theirs) && isStr(o.both) && isLine(o.line)),
+      effects: Array.isArray(v.effects) ? v.effects.filter(isStr) : [],
+    }),
+    decisions: entries(raw.decisions, (v) => !isObj(v) || !CHOICES.includes(v.choice as Choice) || !isStr(v.ours) || !isStr(v.theirs) || !isStr(v.scope) || !isNum(v.at)
+      || (v.choice === 'merged' && !(isStr(v.text) && v.text.trim())) ? undefined
+      : { choice: v.choice as Choice, ...(v.choice === 'merged' ? { text: v.text as string } : {}), ours: v.ours, theirs: v.theirs, scope: v.scope, at: v.at }),
+  };
 }
 
 // Fills every missing or malformed top-level field with its default, so a
@@ -141,10 +175,12 @@ export function normalize(raw: unknown): State {
     }
     return w;
   });
+  if (isObj(raw.harness)) s.harness = harnessOf(raw.harness);
   s.ui = normalizeUi(raw.ui);
   if (isObj(raw.settings)) {
     const st = raw.settings;
     if (typeof st.writerModel === 'string') s.settings.writerModel = st.writerModel;
+    if (typeof st.assessModel === 'string' && st.assessModel) s.settings.assessModel = st.assessModel;
     if (typeof st.model === 'string' && st.model) s.settings.model = st.model;
   }
   return s;

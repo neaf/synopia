@@ -17,6 +17,7 @@ import { openList, openListShown } from "./open-list.js";
 import { fl, folderListShown } from "./folder-list.js";
 import { mp, mcpShown } from "./mcp-panel.js";
 import { credsAll } from "./creds-line.js";
+import { rc } from "./rules.js";
 import { findState } from "./find.js";
 import { termState } from "./term.js";
 
@@ -66,6 +67,7 @@ export function installTestApi({ inject, render }) {
     openList: () => ({ shown: openListShown(), filter: openList.filter, totals: openList.totals }),
     mcp: () => ({ shown: mcpShown(), sid: mp.sid, servers: copy(mp.servers), error: mp.error, note: mp.note, sel: mp.sel, action: mp.act }), // the MCP panel (R5.15)
     creds: () => credsAll(), // the credential refresh frames, one per folder (creds-line.js)
+    rules: () => ({ ...copy({ ...rc, merged: undefined }), frame: copy(state.harnessOf(state.cur())) }), // the rules card (rules.js) and the folder's frame
     folderList: () => ({ shown: folderListShown(), fixed: fl.fixed, sid: fl.sid, filter: fl.filter, rows: fl.rows.map(r => ({ kind: r.kind, path: r.path, gone: r.gone })), sel: fl.sel, known: fl.known.length }),
     marks: () => Object.keys(MARKS), // every mark kind
     mark: (kind, size) => ind(kind, size), // a mark's markup

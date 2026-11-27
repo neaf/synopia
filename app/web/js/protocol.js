@@ -5,7 +5,7 @@
    `ack {id, ok, error}` back, to the page that sent it.
 
    Field types: "str", "num", "bool", "obj", "arr", "any"; a trailing "?" also takes a missing field or null. */
-export const VERSION = 6; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`); 7: `menu.aliases`
+export const VERSION = 8; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`); 7: `menu.aliases`; 8: the rules card (`harness`)
 
 /* page to backend */
 export const PAGE = {
@@ -70,6 +70,8 @@ export const PAGE = {
   bangStop: { id: "str?", sid: "str", bg: "str" },
   stopTask: { id: "str?", sid: "str", bg: "str" },
   credsCancel: { id: "str?", sid: "str" },
+  /* the rules card (assess.ts, FR-HAR-06): act "decide", a conflict's key, choice synopia, mine or merged (text: the merged wording) */
+  harness: { id: "str?", act: "str", key: "str", choice: "str", text: "str?" },
 };
 
 /* a send's images (FR-SES-14): PNG or JPEG, 5 MB each and 20 MB together, decoded. Base64 makes 20 MB about
@@ -80,7 +82,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 
 /* the page's frames that are actions: the router acks each one that has an id */
-export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask"]);
+export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask", "harness"]);
 
 /* backend to page */
 export const SERVER = {
@@ -138,6 +140,11 @@ export const SERVER = {
      expired there, `phase` (ask: no command saved; running; failed; idle: nothing to show), the command saved
      (or the guess to confirm), the running command's output so far (16 KB at most), the last failure's sentence */
   creds: { root: "str", sids: "arr", phase: "str", command: "str", output: "str", error: "str" },
+  /* the rules assessment of a folder (assess.ts, FR-HAR-05 to -07), whole: to the page that views a session there, and to
+     every page after a change. Each file named {kind: user|folder|root, name}: files compared {…, at}; conflicts {…, key,
+     topic, ours, theirs, line, why, merged, choice: synopia|mine|merged|null, text}; overlaps {…, line, both}; effects
+     (sentences); clashes {what: skill|agent, name, where: user|folder}; comparing; failed {…, reason: call|reply|quotes} */
+  harness: { cwd: "str", files: "arr", conflicts: "arr", overlaps: "arr", effects: "arr", clashes: "arr", comparing: "arr", failed: "arr" },
   ack: { id: "str", ok: "bool", error: "str?" },
 };
 

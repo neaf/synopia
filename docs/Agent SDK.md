@@ -396,6 +396,25 @@ Titles and the Now line come from a one-turn query that can't act and writes not
 
 Code: `sdk.ts` `writerOptions`, `oneShot`; `writer.ts` `write`. Test: `sdk.test.ts`, `writer.test.ts`.
 
+## The assessment's call
+
+The rules assessment (R3.17, FR-HAR-05) is the writer's isolated call with its own system prompt (`assess.ts` `SYSTEM_PROMPT`), model `settings.assessModel` (`sonnet`) and cwd `<state>/assess`: no tools, no plugin, no rules, nothing saved, never on a session's process. The prompt holds the bundled rules in `<synopia>` and one file in `<theirs file="…">`, both as data. The reply asked for is one JSON object `{conflicts: [{topic, ours, theirs, why, merged}], overlaps: [{ours, theirs, both}], effects: [string]}`.
+
+### Live run AS-1 (2026-11-27)
+
+One call, SDK 0.3.330, `sonnet`, invented rules (four lines) against an invented CLAUDE.md (four lines, two clashing, one overlapping), a scratch script outside the repo. Shape only:
+
+| Question | What happened |
+|---|---|
+| Result | `success`, no `assistant.error`, no hook ran, about 13 s |
+| Reply | the bare JSON object, starting with `{`, no code fence |
+| Keys | exactly the ones asked: `conflicts[]` with `topic, ours, theirs, why, merged`; `overlaps[]` with `ours, theirs, both`; `effects[]` strings |
+| Quotes | every `ours` and `theirs` a verbatim substring of its file (0 dropped); list marks left out as asked |
+
+What it means for Synopia: `parseReply` takes the first `{` to the last `}` all the same, and checks every quote; a quote that fails is dropped and counted (`assess.done dropped=`), a reply whose every quote fails is a failed call (`assess.failed reason=quotes`). The scripted SDK tells the call apart from the writer's by its system prompt and answers with the script's `assess` reply. The scored comparison of `sonnet` and `haiku` on ten invented pairs (plan 5.7) has not run.
+
+Code: `assess.ts` `buildPrompt`, `parseReply`, `Assessor.assess`. Test: `assess.test.ts`; page check `harness`.
+
 ## Plugins and an appended system prompt
 
 The facts the bundled agent-harness plugin rests on (R3.17, FR-HAR-01 to -04). The plugin format itself is in agent-harness `skills/harness-common/topics/Claude Code.md`, "Plugins".

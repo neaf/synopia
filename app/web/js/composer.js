@@ -13,6 +13,7 @@ import { IMAGE_TYPES, MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES } from "./protocol.
 import { rank, marked } from "./fuzzy.js";
 import { showFolderList } from "./folder-list.js";
 import { showMcp } from "./mcp-panel.js";
+import { openRules } from "./rules.js";
 import { shownBg } from "./bg-view.js";
 import { bgState } from "./runs.js";
 
@@ -35,8 +36,11 @@ export const modelName = () => {
   return s?.effort ? `${name}, ${s.effort} effort` : name;
 };
 /* the commands by name, then the one matcher (fuzzy.js, R3.14): ties keep that order */
-/* Synopia's own commands (R5.15): Synopia runs them, the message goes nowhere; a session's row of the same name gives way */
-const OWN = [{ name: "mcp", description: "Sign in to MCP servers, reconnect, enable or disable them", hint: "" }];
+/* Synopia's own commands (R5.15, R5.17): Synopia runs them, the message goes nowhere; a session's row of the same name gives way */
+const OWN = [
+  { name: "mcp", description: "Sign in to MCP servers, reconnect, enable or disable them", hint: "" },
+  { name: "rules", description: "Where your rules and Synopia's disagree, and what you decided", hint: "" },
+];
 const commandsOf = () => [...OWN, ...MENU().commands.filter(c => !OWN.some(o => o.name === c.name))];
 const commandsFor = q => rank(commandsOf().sort((a, b) => a.name.localeCompare(b.name)), q, c => c.name);
 /* A typed `/name` the session can't run (R5.16): not Synopia's, not in the session's command list (the menu; the
@@ -54,11 +58,11 @@ function unaliased(text) {
   const m = /^(\s*)\/([^\s/]+)(?=\s|$)/.exec(text), to = m && MENU().aliases?.[m[2]];
   return to ? `${m[1]}/${to}${text.slice(m[0].length)}` : text;
 }
-/* /mcp: the panel, and the box empties as after a send */
-function runOwn(ta) {
+/* /mcp: the panel; /rules: the rules card (rules.js). The box empties as after a send */
+function runOwn(ta, name) {
   const s = cur(); if (!s) return;
   ta.value = ""; ta.style.height = "auto"; ta.dispatchEvent(new Event("input")); ui.changed();
-  showMcp(s.id);
+  if (name === "rules") openRules(); else showMcp(s.id);
 }
 function attachSlash(ta, onModel) {
   const box = document.getElementById("slash");
@@ -100,7 +104,7 @@ function attachSlash(ta, onModel) {
     if (!it) { if (mode === "cmd" && ta.value.trim() === "/model") openModels(); return; } // a menu without the /model row
     if (mode === "model") { close(); ta.value = ""; onModel(it, (it.effort || []).includes(eff) ? eff : null); return; }
     if (it.name === "model") { openModels(); return; }
-    if (it.name === "mcp") { close(); runOwn(ta); return; }
+    if (OWN.some(o => o.name === it.name)) { close(); runOwn(ta, it.name); return; }
     ta.value = `/${it.name} `; close(); ta.focus();
   };
   const openModels = () => {
@@ -357,7 +361,8 @@ function sendMsg(s, ta) {
   const going = attachments.filter(a => tagged(a, ta.value)); // an image whose tag was deleted stays behind
   if (!ta.value.trim() && !going.length) return;
   if (ta.value.trim() === "/model" && !going.length) { openModelPicker(); return; } // typed in full: the picker, not a message
-  if (ta.value.trim() === "/mcp" && !going.length) { runOwn(ta); return; } // Synopia's panel, not a message (R5.15)
+  const own = OWN.find(o => ta.value.trim() === `/${o.name}`);
+  if (own && !going.length) { runOwn(ta, own.name); return; } // Synopia's panel or card, not a message (R5.15, R5.17)
   const sending = unaliased(ta.value); // before the R5.16 check: the alias names a row the session runs
   const only = terminalOnly(sending);
   if (only) { toast(`/${only} works only in a terminal`); return; } // the box keeps it (R5.16)

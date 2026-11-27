@@ -68,7 +68,7 @@ export type SessionsOptions = {
   // Folders taken as there without a stat: the scripted SDK's made-up home (dev and checks only).
   pretendFolder?: (abs: string) => boolean;
   // The bundled harness for each process start (session.ts SessionDeps); none without --harness.
-  harness?: () => Harness;
+  harness?: (cwd: string) => Harness;
 };
 
 const gone: SendResult = { ok: false, error: "That session isn't open any more." };

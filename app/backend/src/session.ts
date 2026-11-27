@@ -148,8 +148,9 @@ export type SessionDeps = {
   tools?: (caller: () => string) => Record<string, McpSdkServerConfigWithInstance>;
   terms?: Terms; // the terminals of the `!` runs (terms.ts)
   // The bundled harness (R3.17, bundle.ts) for each process start, resume and fork included: the
-  // plugin and the text appended to the prompt, built afresh each time. None without a bundle.
-  harness?: () => Harness;
+  // plugin and the text appended to the prompt, built afresh each time for the session's folder (its
+  // decided conflicts, assess.ts). None without a bundle.
+  harness?: (cwd: string) => Harness;
   // Its plugin didn't load whole (init.plugin_errors of that plugin): sessions.ts toasts it once per daemon.
   onPluginErrors?: (errors: PluginError[]) => void;
 };
@@ -560,7 +561,7 @@ export class Session {
   }
 
   private launch(): void {
-    const harness = this.d.harness?.() ?? null;
+    const harness = this.d.harness?.(this.cwd) ?? null;
     const start = this.startOptions(harness);
     const proc: SessionProcess = new SessionProcess(start, {
       onMessage: (m) => {

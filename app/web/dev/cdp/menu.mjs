@@ -19,7 +19,7 @@ await ev(`document.querySelector('.row[data-id^="1111"]').click()`); await ev('d
 await sleep(300);
 await K.slash();
 let names = await box(); if (!Array.isArray(names)) console.log('box:', names);
-check('/ lists the folder\'s commands and Synopia\'s /mcp (R5.15)', names && names.length === 9 && names.includes('/mcp'), JSON.stringify(names));
+check('/ lists the folder\'s commands and Synopia\'s /mcp and /rules (R5.15, R5.17)', names && names.length === 10 && names.includes('/mcp') && names.includes('/rules'), JSON.stringify(names));
 check('the bundled harness skill is one row, under its plugin name; its user-invocable: false skill is none (FR-HAR-03)', names && names.includes('/harness:greet') && !names.includes('/greet') && !names.some((n) => n.includes('kit-common')), JSON.stringify(names));
 check('internal __ commands left out', names && !names.some((n) => n.includes('__')));
 check('argument hints shown', await ev(`[...document.querySelectorAll('#slash .it .h')].map(h => h.textContent).includes('<number>')`));

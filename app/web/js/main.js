@@ -138,6 +138,7 @@ function onMessage(m) {
     case "found": applyFound(m); break; // ⌘F's matches (find.js)
     case "recent": applyRecent(m); break;
     case "mcp": applyMcp(m); break;
+    case "harness": state.applyHarness(m); render("card"); break; // the rules line or card (rules.js)
     case "creds": applyCreds(m); render(state.view?.startsWith("creds:") ? "conv" : "card", "rail", "header", "log"); break; // the dock's credential line (creds-line.js) a refresh's shell view goes with its run
     case "folders": applyFolders(m); break;
     case "completion": applyCompletion(m); break;

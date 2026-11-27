@@ -72,7 +72,9 @@
 
 /* needs you: the question card, its options, the own-answer field */
 :root[data-theme="dark"] .nd-head { background: var(--red-bg); border-bottom-color: var(--red-line); }
-:root[data-theme="dark"] .o.focus { box-shadow: inset 0 0 0 1px var(--blue-line); }
+:root[data-theme="dark"] .o.focus, :root[data-theme="dark"] .acc.focus { box-shadow: inset 0 0 0 1px var(--blue-line); }
+/* the rules card's head stays neutral, never the red of Needs you (R3.17) */
+:root[data-theme="dark"] .nd-head.rules-head { background: var(--sub); border-bottom-color: var(--line-2); }
 :root[data-theme="dark"] .o.on > .box::after { border-color: var(--panel); }
 :root[data-theme="dark"] .qa-own { border-color: var(--blue-line); box-shadow: 0 0 0 2px var(--blue-bg); }
 

@@ -27,6 +27,7 @@ import type { Terms } from './terms.ts';
 import type { Log } from './log.ts';
 import { nullLog } from './log.ts';
 import { find } from './find.ts';
+import type { Assessor } from './assess.ts';
 
 export const STOPPING = 'Synopia is restarting, so that wasn\'t done. Do it again in a moment.';
 export const FAILED = 'Something went wrong in Synopia, so that wasn\'t done. backend.log has the details.';
@@ -50,6 +51,7 @@ export type RouterOptions = {
   log?: Log;
   dryRun?: boolean; // `open` logs and opens nothing (checks)
   fileRefs?: FileRefs; // paths named in replies (R5.9): `resolvePaths`
+  assessor?: Assessor; // the rules assessment (R3.17, FR-HAR-05 to -07); none without --harness
 };
 
 type Msg = { t: string; [k: string]: unknown };
@@ -161,6 +163,8 @@ export class Router {
         if (!agent(m) && !str(m.bg)) sessions.get(sid)?.checkFolder(); // the session you chose: its folder gone or not (R3.11)
         const folder = publisher.meta(sid)?.cwd, s = sessions.get(sid);
         if (folder && s) void menus.viewed(client, folder, s.cwd, s.menuSource());
+        // the folder's rules frame (assess.ts): its files read afresh, no call
+        if (folder && !agent(m) && !str(m.bg)) void this.o.assessor?.viewed(folder).then((f) => publisher.reply(client, f), (e) => log('assess.viewFailed', { error: String((e as Error)?.name ?? 'error') }));
       },
       earlier: (client, m) => { publisher.earlier(client, sessions.resolve(m.sid as string), agent(m), m.before as string); },
       earlierOutput: (client, m) => publisher.earlierOutput(client, sessions.resolve(m.sid as string), m.bg as string, m.before as number),
@@ -257,6 +261,9 @@ export class Router {
       // the credential refresh of the session's folder (creds.ts)
       credsSave: (_client, m) => this.act(m.sid, (s) => this.o.creds?.save(s.id, s.cwd, m.command as string) ?? NO_CREDS),
       credsCancel: (_client, m) => this.act(m.sid, (s) => this.o.creds?.cancel(s.id) ?? NO_CREDS),
+      // the rules card (FR-HAR-06): your choice for one conflict
+      harness: (_client, m) => m.act !== 'decide' ? { ok: false, error: UNREADABLE }
+        : this.o.assessor?.decide(m.key as string, m.choice as string, str(m.text)) ?? { ok: false, error: 'Synopia runs without its bundled rules here.' },
     };
   }
 }

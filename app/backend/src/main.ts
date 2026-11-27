@@ -31,6 +31,7 @@ import { EXIT } from './daemon-files.ts';
 import { draftImage } from './ui-state.ts';
 import { FileRefs } from './file-refs.ts';
 import { appendFor, load as loadBundle } from './bundle.ts';
+import { Assessor } from './assess.ts';
 import type { Plugin } from './sdk.ts';
 import { VERSION as PROTOCOL } from '../../web/js/protocol.js';
 import type { Client, Server } from './server.ts';
@@ -113,10 +114,19 @@ if (!scripted) await loadLoginEnv({ log });
 const store = openStore(stateDir, { log });
 // The bundled agent-harness (R3.17): read once, its counts logged. Every process a session starts
 // loads it as a plugin with its rules appended (built afresh per start: your CLAUDE.md may change),
-// and so does the idle menu probe; the writer and the MCP probe never do.
+// and so does the idle menu probe; the writer, the MCP probe and the assessment never do.
 const bundle = flags.harness === undefined ? null : await loadBundle(expand(flags.harness), log);
 const plugin: Plugin | null = bundle && { path: bundle.dir, name: bundle.name, skills: bundle.skills, agents: bundle.agents };
-const harness = bundle && plugin ? () => ({ plugin, append: appendFor(bundle, claudeDir) }) : undefined;
+// The rules assessment (assess.ts): your CLAUDE.md at start, a folder's files at each process start there;
+// the decisions you made go into the append.
+const assessor = bundle && new Assessor({
+  store, bundle, claudeDir, home, stateDir, log, sdk,
+  broadcast: (frame) => publisher.broadcast(frame),
+});
+const harness = bundle && plugin && assessor ? (cwd: string) => {
+  void assessor.folderStarted(cwd);
+  return { plugin, append: appendFor(bundle, claudeDir, assessor.decidedLines(cwd)) };
+} : undefined;
 const token = randomBytes(32).toString('hex');
 
 const VERSION = String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
@@ -207,7 +217,7 @@ const mcp = new Mcp({ runner: scripted?.mcpRunner ?? cliRunner, probe: (cwd) => 
 
 // Page frames (router.ts): checked, one module acts, actions acked.
 const fileRefs = new FileRefs({ home });
-const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, store, marks, bat, home, log, dryRun, fileRefs });
+const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined });
 
 try {
   server = await startServer({
@@ -245,6 +255,7 @@ await daemon.ready({
   refuse: () => { router.stop(); quiet = true; }, // actions still running are acked first
   stop: () => {
     writer.stop();
+    assessor?.stop();
     menus.stop();
     mcp.stop();
     creds.stop();
@@ -258,4 +269,5 @@ await daemon.ready({
 }, { port: (server as Server).port, token, version: VERSION, v: PROTOCOL });
 terminals.start();
 sessions.start();
+assessor?.start(); // your CLAUDE.md, once per daemon
 scripted?.attach(sessions); // the scripted sessions' processes start

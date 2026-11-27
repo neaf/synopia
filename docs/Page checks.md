@@ -29,6 +29,7 @@ How Synopia's automated checks run, and the browser and test-runner facts they d
 | `home` | `~` in paths shown (the fixtures use `/Users/fixture`) |
 | `menu` | `{commands, models}` in the SDK's `SlashCommand` and `ModelInfo` shapes: what a process and the menu probe answer (a query's `plugins` add their skills' rows, and its `skillOverrides` drop the rows turned `off`) |
 | `writer` | `{title, now}`: the writer's reply; without it every writer call fails and nothing is written |
+| `assess` | `{reply, ms}`: the rules assessment's reply (`assess.ts`, told apart from the writer by its system prompt) after `ms`; the same reply for every file, so a finding whose quotes aren't in the file compared is dropped as a real one would be. Without it every assessment fails. Only with `--harness` (the `harness` check writes its bundle beside the tree) |
 | `onSend` | steps for a message that starts a turn, in sessions with no `onSend` of their own |
 | `sessions.<id>.state` | seeded into a fresh state folder: `status` and `ago` (ms), `cwd` (the open entry's folder, else the records'), `endedAgo` (Synopia's last process for it ended then: a tool or ask it left reads as stopped) |
 | `sessions.<id>.start` | its process starts at load, with no message (`Sessions.startIdle`, test-only, no folder check), as a resumed session waiting for input |
@@ -151,6 +152,7 @@ Two `run.sh all` at once pass, but `tween` and `motion` sample animation frames,
 | `term()` | a shell view's terminal (term.js, 2026-11-27): `{id, writable, cols, rows, focused, lines, top, atTop, atEnd}`, `lines` its scrollback and screen as text (wrapped rows joined, trailing spaces and empty lines off), `top` the first line on screen; null with no terminal |
 | `openList()` | the Open list: `{shown, filter}` |
 | `mcp()` | the MCP panel: `{shown, sid, servers, error, note, sel, action}` |
+| `rules()` | the rules card (`rules.js`): `{open, sid, list, row, key, oi, sel, edit, n, done, sending, frame}`, `frame` the shown session's folder's `harness` frame or null |
 | `marks()` | every mark kind in the marks table |
 | `mark(kind, size)` | a mark's markup, `size` in px |
 | `render(...parts)` | re-renders `"side"`, `"conv"`, `"header"`, `"log"`, `"card"` or `"rail"`, as a server message does |

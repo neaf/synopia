@@ -887,6 +887,27 @@ button.acc:hover { background: var(--sub); }
 .qbody .why2 .who { color: var(--ink-3); }
 .qbody .why2.own { color: var(--ink); } /* a call of Synopia's own tool: the line says what it does (R3.15) */
 
+/* ---------- the rules line and the rules card (R3.17, FR-HAR-06; prototype/storyboards/conflict-card-storyboard.html, B) ---------- */
+/* the line: the status line's look, quiet. No mark and no tint: nothing runs and nothing waits on you */
+.status.rules-line { cursor: pointer; }
+.status.rules-line b { color: var(--ink); white-space: nowrap; flex: none; }
+.status.rules-line .link { margin-left: auto; flex: none; font-family: var(--sans); }
+.status.rules-line:hover { background: var(--line-2); }
+/* the card: the question card's parts with a neutral head in place of the red Needs you head */
+.nd-head.rules-head { background: var(--sub); border-bottom-color: var(--line-2); }
+.nd-head.rules-head b { color: var(--ink); }
+.rq { margin: 0 0 6px; max-width: 104ch; }
+.rq-who { display: block; color: var(--ink-3); font: 400 11px/1.4 var(--sans); margin: 0 0 2px; }
+.qbody .rq .cmd { margin: 0; }
+.rules-card .qbody .qt b { font-weight: 700; }
+.rules-also { margin: 9px 0 0; padding: 7px 0 0; border-top: 1px solid var(--line-2); color: var(--ink-2); }
+.rules-also.first { border-top: 0; padding-top: 0; }
+.rules-also p { margin: 0 0 3px; }
+.rules-also .rules-h { color: var(--ink-3); font: 400 11px/1.4 var(--sans); margin-bottom: 4px; }
+.rules-none { color: var(--ink-2); margin: 0; }
+.rules-none .ind { margin-right: .6ch; vertical-align: -1px; }
+.acc.focus { box-shadow: inset 0 0 0 1px #54AEFF; }
+
 .qnote { display: block; color: var(--ink); font-style: italic; margin-top: 1px; }
 .qa-note { display: block; margin-top: 3px; }
 

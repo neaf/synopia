@@ -9,6 +9,7 @@ import { ind } from "./marks.js";
 import { mode, setMode, paintMode } from "./mode.js";
 import * as ui from "./ui-state.js";
 import { credsHTML, wireCreds } from "./creds-line.js";
+import { rulesCardHTML, rulesLineHTML, wireRules, onRulesChange } from "./rules.js";
 
 /* ask key "<sid>:<request id>" -> { qi, oi, picks: {qi: [labels]}, own: {qi: text}, notes, target: qi|null, noteRow };
    kept with the UI state (ui-state.js), so a half-answered card comes back after a reload */
@@ -215,25 +216,28 @@ function keepFields(dock) {
     el.value = w.value; el.dataset.typed = "1"; if (w.focus) { el.focus(); el.setSelectionRange(w.a, w.b); } } };
 }
 /* The dock above the composer: the card for the oldest pending request, or the status line when Claude
-   needs you without one. Redrawn only when its HTML changed, so a half-typed answer stays. */
+   needs you without one, else the rules line or card (rules.js). Redrawn only when its HTML changed, so a
+   half-typed answer stays. */
 let lastCard = null;
 /* a question, permission or plan card that just appeared takes the keys from the message box (2026-11-27, the
    user: "it should steal focus from the message box"): normal mode, the draft kept, once per request */
 let tookFocusFor = null;
 /* the view's frame was rebuilt (transcript.js renderConv): its dock has no card yet */
 export function resetCard() { lastCard = null; }
+onRulesChange(() => renderCard());
 export function renderCard() {
   const s = cur(); if (!s || !mounted) return;
   const A = view && (agentById(s, view) || bgById(s, view)); // a subagent, shell or monitor view shows no card
   const pa = !A && pendingAsk(s), ea = !A && !pa && extAsk(s);
-  const html = pa ? qaHTML(s, pa) : ea ? extHTML(s, ea) : !A && (s.state.light === "red" || credsState(s) || (s.state.status === "failed" && s.state.detail?.error)) ? statusLine(s) : "";
+  const html = pa ? qaHTML(s, pa) : ea ? extHTML(s, ea) : !A && (s.state.light === "red" || credsState(s) || (s.state.status === "failed" && s.state.detail?.error)) ? statusLine(s)
+    : !A ? rulesCardHTML(s) || rulesLineHTML(s) : ""; // the rules line or card (rules.js) only when nothing else is in the dock
   if (still(html) === lastCard) return;
   lastCard = still(html);
   const conv = document.getElementById("conv"), dock = conv.querySelector(".dock-inner"), composer = dock.querySelector(".composer");
   const kept = keepFields(dock);
   [...dock.children].forEach(el => { if (el !== composer) el.remove(); });
   if (html) composer.insertAdjacentHTML("beforebegin", html);
-  if (!pa) { kept(); if (credsState(s)) wireCreds(s); return; }
+  if (!pa) { kept(); if (credsState(s)) wireCreds(s); else if (!ea) wireRules(s); return; }
   if (pa.id !== tookFocusFor) { tookFocusFor = pa.id; if (mode === "insert" && document.activeElement === document.getElementById("msg")) setMode("normal"); }
   const st = qs(s, pa);
   conv.querySelectorAll(".acc[data-qi]").forEach(b => b.onclick = () => { st.qi = +b.dataset.qi; st.oi = 0; renderCard(); });
