@@ -3,7 +3,7 @@
 #   app/web/dev/cdp/run.sh all     every check below, 4 at a time (SYNOPIA_CDP_JOBS): a table of check and result, the failures under it
 #   app/web/dev/cdp/run.sh dnd     drop rules (R4.5), then a backend restart and the restored layout
 #   app/web/dev/cdp/run.sh keys    keys and modes (R9)
-#   app/web/dev/cdp/run.sh menu    slash menu and model picker (R5.14, R3.7)
+#   app/web/dev/cdp/run.sh menu    slash menu and model picker (R5.14, R3.7), with the invented harness plugin: its row, a typed bare name sent as `harness:` (FR-HAR-03)
 #   app/web/dev/cdp/run.sh states  session states of status.ts (R8.2) on the states fixture, with shots
 #   app/web/dev/cdp/run.sh earlier loading earlier items, on a long transcript generated into the temp state
 #   app/web/dev/cdp/run.sh csp     the page under its CSP, the H1 payload, an injected handler blocked
@@ -92,6 +92,8 @@ trap 'exit 130' INT TERM
 if [ "$name" = viewswitch ]; then fix="$state/claude"; node "$here/earlier.mjs" make "$fix" || exit 1; fi
 if [ "$name" = earlier ] || [ "$name" = images ] || [ "$name" = background ] || [ "$name" = close ] || [ "$name" = titles ] || [ "$name" = queued ] || [ "$name" = bang ] || [ "$name" = folders ] || [ "$name" = scroll ] || [ "$name" = stream ] || [ "$name" = agenttools ] || [ "$name" = sendnow ] || [ "$name" = mcp ] || [ "$name" = creds ] || [ "$name" = find ]; then fix="$state/claude"; node "$here/$name.mjs" make "$fix" || exit 1; fi
 dry=(); if [ "$name" = preview ]; then fix="$state/claude"; dry=(--dry-run); node "$here/preview.mjs" make "$fix" || exit 1; fi
+# the menu check runs with the invented harness plugin (FR-HAR-03): its skill's row, and a typed bare name sent as it
+[ "$name" = menu ] && dry=(--harness "$(cd "$here/../../../backend/test/fixtures/harness" && pwd)")
 if [ "$name" = extcard ]; then node "$here/extcard.mjs" make "$fix-ext" "$state/claude" || exit 1; fix="$state/claude"; fi
 if [ "$name" = steps ]; then node "$here/steps.mjs" make "$fix" "$state/claude" || exit 1; fix="$state/claude"; fi
 # the scripted SDK writes to the transcripts as a CLI would: never to a tracked fixture tree

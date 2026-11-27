@@ -10,8 +10,8 @@ import type { Client } from './server.ts';
 import type { Log } from './log.ts';
 import { nullLog } from './log.ts';
 import { isDir } from './paths.ts';
-import { probeMenu, readMenu, realSdk, toCommands } from './sdk.ts';
-import type { FolderMenu, MenuModel, MenuSource, Sdk } from './sdk.ts';
+import { menuOf, probeMenu, readMenu, realSdk } from './sdk.ts';
+import type { FolderMenu, MenuModel, MenuSource, Plugin, Sdk } from './sdk.ts';
 
 export type { FolderMenu, MenuCommand, MenuModel, MenuSource } from './sdk.ts';
 
@@ -31,6 +31,9 @@ export type MenusOptions = {
   // The last model list of each folder, kept across launches, so `hello` names a session's
   // model ("Haiku 5.5") before the folder's menu is read again.
   cacheFile?: string;
+  // The bundled harness (bundle.ts): the idle probe loads it as a session's process does, and every
+  // menu leaves out its skills' bare copies and carries their aliases (FR-HAR-03).
+  plugin?: Plugin | null;
 };
 
 function loadModels(file: string): Map<string, MenuModel[]> {
@@ -99,7 +102,7 @@ export class Menus {
   all(): Record<string, FolderMenu> {
     const out: Record<string, FolderMenu> = {};
     for (const [f, models] of this.seed) out[f] = { commands: [], models };
-    for (const [f, m] of this.cache) out[f] = m.models.length ? m : { commands: m.commands, models: this.seed.get(f) ?? [] };
+    for (const [f, m] of this.cache) out[f] = m.models.length ? m : { ...m, models: this.seed.get(f) ?? [] };
     return out;
   }
 
@@ -109,7 +112,7 @@ export class Menus {
   async viewed(client: Client, folder: string, abs: string, proc: MenuSource | null): Promise<void> {
     if (proc) {
       try {
-        this.put(folder, await readMenu(proc, this.opts.processTimeoutMs ?? PROCESS_TIMEOUT_MS));
+        this.put(folder, await readMenu(proc, this.opts.processTimeoutMs ?? PROCESS_TIMEOUT_MS, undefined, this.opts.plugin));
       } catch (e) {
         this.log('menu.processFailed', { error: (e as Error)?.message === 'timeout' ? 'timeout' : 'error' });
       }
@@ -130,7 +133,7 @@ export class Menus {
   // (the last launch's, when the folder has no menu yet).
   commandsChanged(folder: string, commands: SlashCommand[]): void {
     const m = this.cache.get(folder);
-    this.put(folder, { commands: toCommands(commands), models: m?.models.length ? m.models : this.seed.get(folder) ?? [] });
+    this.put(folder, menuOf(commands, m?.models.length ? m.models : this.seed.get(folder) ?? [], this.opts.plugin));
   }
 
   // Stores a folder's menu; pages that had the old one get the new one.
@@ -165,7 +168,7 @@ export class Menus {
           this.cache.set(folder, m);
           this.failed.delete(folder);
           this.save();
-        } else if (!cur.models.length && m.models.length) this.put(folder, { commands: cur.commands, models: m.models }); // the process's commands stay
+        } else if (!cur.models.length && m.models.length) this.put(folder, { ...cur, models: m.models }); // the process's commands stay
       }
       return m;
     }).finally(() => this.loading.delete(folder));
@@ -180,7 +183,7 @@ export class Menus {
     const ac = new AbortController();
     this.aborts.add(ac);
     try {
-      const m = await probeMenu((this.opts.sdk ?? realSdk).query, abs, { timeoutMs: this.opts.timeoutMs, abortController: ac });
+      const m = await probeMenu((this.opts.sdk ?? realSdk).query, abs, { timeoutMs: this.opts.timeoutMs, abortController: ac, plugin: this.opts.plugin });
       this.log('menu.idle', { ms: this.now() - started, commands: m.commands.length, models: m.models.length });
       return m;
     } catch (e) {

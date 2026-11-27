@@ -48,6 +48,12 @@ function terminalOnly(text) {
   if (!cmds.length || name.startsWith("__") || OWN.some(o => o.name === name) || cmds.some(c => c.name === name)) return null;
   return name;
 }
+/* A typed bare `/name` of a bundled harness skill (R5.14, FR-HAR-03): a Synopia session hides the bare copy, so
+   the CLI would refuse it; it goes as the row the menu's alias names (`/handoff x` as `/harness:handoff x`). */
+function unaliased(text) {
+  const m = /^(\s*)\/([^\s/]+)(?=\s|$)/.exec(text), to = m && MENU().aliases?.[m[2]];
+  return to ? `${m[1]}/${to}${text.slice(m[0].length)}` : text;
+}
 /* /mcp: the panel, and the box empties as after a send */
 function runOwn(ta) {
   const s = cur(); if (!s) return;
@@ -352,7 +358,8 @@ function sendMsg(s, ta) {
   if (!ta.value.trim() && !going.length) return;
   if (ta.value.trim() === "/model" && !going.length) { openModelPicker(); return; } // typed in full: the picker, not a message
   if (ta.value.trim() === "/mcp" && !going.length) { runOwn(ta); return; } // Synopia's panel, not a message (R5.15)
-  const only = terminalOnly(ta.value);
+  const sending = unaliased(ta.value); // before the R5.16 check: the alias names a row the session runs
+  const only = terminalOnly(sending);
   if (only) { toast(`/${only} works only in a terminal`); return; } // the box keeps it (R5.16)
   const images = imagesOf(going); if (!images) return;
   const text = ta.value, held = Boolean(termPid(cur())) || takeoverWait?.sid === s.id;
@@ -362,7 +369,7 @@ function sendMsg(s, ta) {
     if (ok) free(going); else giveBack(s.id, [text], going);
   };
   const uuid = newUuid();
-  if (!act({ t: "send", sid: s.id, text, images, uuid }, { done, refused: KEPT })) return;
+  if (!act({ t: "send", sid: s.id, text: sending, images, uuid }, { done, refused: KEPT })) return;
   if (held) { takeoverWait = { sid: s.id, text, seen: false }; syncTakeover(); return; } // the box keeps it until the session is back from the terminal
   for (const a of going) flying.add(a);
   const log = document.getElementById("log"); // sent at the end, the log scrolls on to show it; scrolled up, it stays where you read
@@ -388,7 +395,7 @@ function sendNow(s) {
   const images = imagesOf(going); if (!images) return;
   const text = ta.value, uuid = newUuid();
   const done = ok => { for (const a of going) flying.delete(a); if (ok) free(going); else giveBack(s.id, [text], going); };
-  if (!act({ t: "sendNow", sid: s.id, draft: { text, images, uuid } }, { done, refused: KEPT })) return;
+  if (!act({ t: "sendNow", sid: s.id, draft: { text: unaliased(text), images, uuid } }, { done, refused: KEPT })) return;
   for (const a of going) flying.add(a);
   const log = document.getElementById("log"); // as a send: at the end, the log scrolls on to show its band (takeSent)
   sent = log && ui.atEnd(log) ? { id: uuid, at: performance.now() } : null;

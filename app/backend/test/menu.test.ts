@@ -63,6 +63,24 @@ test('menu: one idle query per folder fills the cache; each page gets the folder
   assert.deepEqual(Object.keys(m.all()), ['~/x'], 'hello carries the cache');
 });
 
+test('menu: with the bundled harness the idle probe loads it, and every menu carries the aliases (FR-HAR-03)', async () => {
+  const dir = tmp();
+  const a = client();
+  const plugin = { path: '/b/harness', name: 'harness', skills: ['handoff', 'harness-common'], agents: [] };
+  const rows = (...names: string[]) => names.map((name) => ({ name, description: '', argumentHint: '' })) as SlashCommand[];
+  const q = idleFake(async () => rows('compact', 'harness:handoff'));
+  const m = new Menus({ reply: (c, m) => c.send(m), clients: () => new Set([a.c]), sdk: q.sdk, plugin });
+  await m.viewed(a.c, '~/x', dir, null);
+  assert.deepEqual(q.calls[0].options.plugins, [{ type: 'local', path: '/b/harness' }]);
+  assert.deepEqual(a.got.at(-1)?.aliases, { handoff: 'harness:handoff' });
+  assert.deepEqual(m.all()['~/x'].aliases, { handoff: 'harness:handoff' }, 'hello carries them');
+  const proc = { supportedCommands: async () => rows('handoff', 'harness:handoff', 'mine'), supportedModels: async () => MODELS };
+  await m.viewed(a.c, '~/x', dir, proc);
+  assert.deepEqual((a.got.at(-1)?.commands as { name: string }[]).map((c) => c.name), ['harness:handoff', 'mine'], 'a bare copy is dropped');
+  m.commandsChanged('~/x', rows('mine'));
+  assert.deepEqual(a.got.at(-1)?.aliases, {}, 'no plugin row, no alias');
+});
+
 test('menu: a running process gives the menu, and pages that had the folder get a change', async () => {
   const dir = tmp();
   const a = client();

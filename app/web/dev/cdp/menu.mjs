@@ -19,7 +19,8 @@ await ev(`document.querySelector('.row[data-id^="1111"]').click()`); await ev('d
 await sleep(300);
 await K.slash();
 let names = await box(); if (!Array.isArray(names)) console.log('box:', names);
-check('/ lists the folder\'s commands and Synopia\'s /mcp (R5.15)', names && names.length === 8 && names.includes('/mcp'), JSON.stringify(names));
+check('/ lists the folder\'s commands and Synopia\'s /mcp (R5.15)', names && names.length === 9 && names.includes('/mcp'), JSON.stringify(names));
+check('the bundled harness skill is one row, under its plugin name; its user-invocable: false skill is none (FR-HAR-03)', names && names.includes('/harness:greet') && !names.includes('/greet') && !names.some((n) => n.includes('kit-common')), JSON.stringify(names));
 check('internal __ commands left out', names && !names.some((n) => n.includes('__')));
 check('argument hints shown', await ev(`[...document.querySelectorAll('#slash .it .h')].map(h => h.textContent).includes('<number>')`));
 check('descriptions aligned in one column', await ev(`(() => { const xs = [...document.querySelectorAll('#slash .it .d')].map(d => Math.round(d.getBoundingClientRect().left)); return xs.length > 1 && xs.every(x => x === xs[0]); })()`));
@@ -76,4 +77,13 @@ await ev(`document.querySelector('#slash [aria-selected="true"] [data-eff="high"
 await sleep(300);
 check('hover moves the effort row, a click on a level picks both', /"model":"default","effort":"high"/.test(await ev(`JSON.stringify(__synopia.sent('setModel').at(-1))`)), await ev(`JSON.stringify(__synopia.sent('setModel').at(-1))`));
 check('Default shows the CLI\'s current model', (await ev(`document.getElementById('model-label').textContent`)) === 'Default (Fixture Large), high effort', await ev(`document.getElementById('model-label').textContent`));
+
+// a typed bare name of a bundled skill goes as its harness: form, not refused (FR-HAR-03, R5.16)
+await K.esc();
+await ev(`document.getElementById('msg').focus()`);
+await ev(`(() => { const t = document.getElementById('msg'); t.value = '/greet the team'; t.dispatchEvent(new Event('input')); })()`);
+await K.enter();
+await sleep(400);
+const sends = await ev(`JSON.stringify(__synopia.sent('send').map((m) => m.text))`);
+check('a typed /greet is sent as /harness:greet', JSON.stringify(JSON.parse(sends).slice(-1)) === JSON.stringify(['/harness:greet the team']), sends);
 c.print(); c.close();

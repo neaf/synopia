@@ -168,4 +168,4 @@ export function applyPending(m) {
 }
 export function applyStream(m) { const s = store.sessions.get(m.sid); if (s) s.stream = m.clear ? null : m.text; return s; }
 export function applyLayout(m) { store.layout = m.layout; }
-export function applyMenu(m) { store.menu[m.cwd] = { commands: m.commands || [], models: m.models || [] }; }
+export function applyMenu(m) { store.menu[m.cwd] = { commands: m.commands || [], models: m.models || [], aliases: m.aliases || {} }; }

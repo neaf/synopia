@@ -30,7 +30,8 @@ import { startDaemon } from './daemon.ts';
 import { EXIT } from './daemon-files.ts';
 import { draftImage } from './ui-state.ts';
 import { FileRefs } from './file-refs.ts';
-import { load as loadBundle } from './bundle.ts';
+import { appendFor, load as loadBundle } from './bundle.ts';
+import type { Plugin } from './sdk.ts';
 import { VERSION as PROTOCOL } from '../../web/js/protocol.js';
 import type { Client, Server } from './server.ts';
 
@@ -110,9 +111,12 @@ const home = scripted?.home ?? homedir();
 // Not under the script (no CLI runs), nor in a successor (it inherits the merged environment).
 if (!scripted) await loadLoginEnv({ log });
 const store = openStore(stateDir, { log });
-// The bundled agent-harness (R3.17): read once, its counts logged. Sessions don't load it yet.
+// The bundled agent-harness (R3.17): read once, its counts logged. Every process a session starts
+// loads it as a plugin with its rules appended (built afresh per start: your CLAUDE.md may change),
+// and so does the idle menu probe; the writer and the MCP probe never do.
 const bundle = flags.harness === undefined ? null : await loadBundle(expand(flags.harness), log);
-void bundle;
+const plugin: Plugin | null = bundle && { path: bundle.dir, name: bundle.name, skills: bundle.skills, agents: bundle.agents };
+const harness = bundle && plugin ? () => ({ plugin, append: appendFor(bundle, claudeDir) }) : undefined;
 const token = randomBytes(32).toString('hex');
 
 const VERSION = String(JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version);
@@ -149,7 +153,7 @@ const publisher = new Publisher({
 // bat for the file preview, found once (plain text without it)
 const bat = loadBat({ log });
 // The slash menu and the model list per folder.
-const menus = new Menus({ clients: pages, reply: (c, msg) => publisher.reply(c, msg), log, cacheFile: join(stateDir, 'menu-cache.json'), sdk });
+const menus = new Menus({ clients: pages, reply: (c, msg) => publisher.reply(c, msg), log, cacheFile: join(stateDir, 'menu-cache.json'), sdk, plugin });
 // Claude-written titles and Now lines, after each turn and on open.
 const writer = new Writer({
   store, stateDir, log, sdk,
@@ -169,7 +173,7 @@ const terminals = new CliTerminals({
 });
 const sessions = new Sessions({
   store, transcripts, publisher, log, sdk, home, now: scripted?.clock.now, timer: scripted?.clock.timer, pretendFolder: scripted?.pretendFolder,
-  idleMs: ms('idle-ms'), terminals, terms,
+  idleMs: ms('idle-ms'), terminals, terms, harness,
   onTurnEnded: (sid) => writer.turnEnded(sid),
   onOpened: (sid) => writer.opened(sid),
   onWaiting: (sid) => writer.waitingChanged(sid),

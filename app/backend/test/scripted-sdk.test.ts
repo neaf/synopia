@@ -333,6 +333,21 @@ test('scripted: a call of Synopia\'s own tool asks, runs the tool from the sessi
   }
 });
 
+test('scripted: a query\'s plugin loads as the CLI\'s does: init lists it, its user-invocable skills join the menu, a bare copy turned off leaves (live runs PL-1, PL-2)', async () => {
+  const { probeMenu } = await import('../src/sdk.ts');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synopia-scripted-plugin-'));
+  const file = path.join(root, SCRIPT_FILE);
+  fs.writeFileSync(file, JSON.stringify({ sessions: {}, menu: { commands: [{ name: 'greet', description: 'yours (user)', argumentHint: '' }, { name: 'compact', description: '', argumentHint: '' }], models: [] } }));
+  const scripted = openScripted({ file, claudeDir: path.join(root, 'claude'), stateDir: path.join(root, 'state') });
+  const plugin = { path: path.join(FIXTURES, 'harness'), name: 'harness', skills: ['greet', 'kit-common'], agents: ['helper'] };
+  const m = await probeMenu(scripted.sdk.query, '/tmp', { abortController: new AbortController(), plugin });
+  assert.deepEqual(m.commands.map((c) => [c.name, c.description]), [['compact', ''], ['harness:greet', '(harness) Replies with the word marigold. Use when asked to greet.']]);
+  assert.deepEqual(m.aliases, { greet: 'harness:greet' });
+  const bare = await probeMenu(scripted.sdk.query, '/tmp', { abortController: new AbortController() });
+  assert.deepEqual(bare.commands.map((c) => c.name), ['greet', 'compact'], 'no plugin: the script\'s rows');
+  assert.deepEqual(scripted.pluginsOf({ plugins: [{ type: 'local', path: plugin.path }, { type: 'local', path: root }] }), [{ name: 'harness', path: plugin.path, source: 'harness@inline' }], 'a folder that is no plugin is skipped');
+});
+
 test('scripted: MCP status, reconnect, toggle and the pretend login and logout, under mcp.ts (live run MC-1)', async () => {
   const { Mcp } = await import('../src/mcp.ts');
   const { mcpProbe } = await import('../src/sdk.ts');

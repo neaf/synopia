@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { load } from '../src/bundle.ts';
+import { appendFor, holdsRules, load, nameLine } from '../src/bundle.ts';
 import { scripted, startDaemon, tmp, waitFor } from './daemon-harness.ts';
 
 const FIXTURE = new URL('./fixtures/harness', import.meta.url).pathname;
@@ -59,6 +59,33 @@ test('bundle: missing or broken gives null and one harness.missing line, never a
     assert.equal(await load(dir, r.log), null, name);
     assert.deepEqual(r.lines, [`harness.missing reason=${reason}`], name);
   }
+});
+
+test('bundle: a plugin.json without a usable name gives null', async () => {
+  const dir = copy();
+  writeFileSync(join(dir, '.claude-plugin/plugin.json'), '{"agents":["./build/agents/helper.md"]}');
+  const r = recorder();
+  assert.equal(await load(dir, r.log), null);
+  assert.deepEqual(r.lines, ['harness.missing reason=plugin.json has no name']);
+});
+
+test('bundle: the append is the name line, then the rules unless your CLAUDE.md holds them whole (FR-HAR-04)', async () => {
+  const b = await load(FIXTURE, recorder().log);
+  assert.ok(b);
+  assert.equal(b.name, 'harness');
+  const line = nameLine(b);
+  assert.equal(line, 'Skills and agents these rules name are the `harness` plugin\'s: `<name>` is `harness:<name>`.');
+  const claude = tmp('claude');
+  const mine = (text: string | null) => { const f = join(claude, 'CLAUDE.md'); if (text === null) rmSync(f, { force: true }); else writeFileSync(f, text); };
+  const given = (text: string | null) => { mine(text); return appendFor(b, claude); };
+  assert.deepEqual(given(null), { text: `${line}\n\n${b.rules.trimEnd()}`, rules: true, decisions: 0 }, 'no CLAUDE.md');
+  assert.equal(given(b.rules).rules, false, 'equal to global.md');
+  assert.equal(given(b.rules).text, line, 'the name line alone');
+  assert.equal(given(`# Mine\n\n- My own line.\n\n${b.rules}\n- Another of mine.\n`).rules, false, 'holding it, with lines of your own');
+  assert.equal(given(b.rules.replace(/\n/g, '  \r\n')).rules, false, 'CRLF line ends and trailing spaces aside');
+  assert.equal(given('# Mine\n\n- Answer in one line.\n').rules, true, 'without it');
+  assert.equal(given(b.rules.replace('Answer in one line.', 'Answer at length.')).rules, true, 'a changed rule is not the rules');
+  assert.equal(holdsRules('anything', '\n\n'), false, 'empty rules are never held');
 });
 
 test('a daemon started with --harness logs the bundle\'s counts; a missing one still starts', async () => {

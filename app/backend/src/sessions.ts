@@ -17,7 +17,8 @@ import type { Sdk } from './sdk.ts';
 import { restored } from './status.ts';
 import type { Running, StatusEntry, Timer } from './status.ts';
 import { IDLE_MS, Session, UUID } from './session.ts';
-import type { SendResult, TerminalSource } from './session.ts';
+import type { Harness, SendResult, TerminalSource } from './session.ts';
+import type { PluginError } from './sdk.ts';
 import type { Transcripts } from './transcripts.ts';
 import type { Publisher } from './publisher.ts';
 import type { Store, OpenEntry } from './store.ts';
@@ -66,6 +67,8 @@ export type SessionsOptions = {
   folders?: Folders; // the disk side of the folder list (tests count its reads); else the real one
   // Folders taken as there without a stat: the scripted SDK's made-up home (dev and checks only).
   pretendFolder?: (abs: string) => boolean;
+  // The bundled harness for each process start (session.ts SessionDeps); none without --harness.
+  harness?: () => Harness;
 };
 
 const gone: SendResult = { ok: false, error: "That session isn't open any more." };
@@ -82,6 +85,7 @@ export class Sessions {
   private aliases = new Map<string, string>();
   private recent = new Map<string, Recent>(); // the last Open list, for openSession's folder
   private idWaits = new Map<string, ((id: string) => void)[]>(); // a new session's id, awaited by start_session
+  private pluginToasted = false; // the bundled plugin's load errors are toasted once per daemon (FR-HAR-02)
   // The sidebar's layout (layout.ts): the open list gives it its ids.
   readonly layout: Layouts;
   readonly folders: Folders;
@@ -351,11 +355,20 @@ export class Sessions {
       rekey: (x, newId, why) => this.rekey(x, newId, why),
       tools: (caller) => toolServer(this.toolHost, caller),
       terms: this.opts.terms,
+      harness: this.opts.harness,
+      onPluginErrors: (errors) => this.pluginErrors(errors),
     });
     this.live.set(id, s);
     s.open();
     if (!placeholder) this.opts.onOpened?.(id);
     return s;
+  }
+
+  // The first time a process says the bundled plugin didn't load whole: one toast to every page.
+  private pluginErrors(errors: PluginError[]): void {
+    if (this.pluginToasted || !errors.length) return;
+    this.pluginToasted = true;
+    this.publisher.toast(`The bundled harness didn't load: ${errors[0].message}`);
   }
 
   // The session's id changed: the whole record moves (the session, its view, its UI state, and its

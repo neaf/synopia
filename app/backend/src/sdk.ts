@@ -68,7 +68,28 @@ export type StartOptions = {
   mcpServers?: Record<string, McpSdkServerConfigWithInstance>;
   // A new session's title (Options.title: the CLI writes it as the session's custom-title record).
   title?: string;
+  // The bundled harness (bundle.ts): the plugin, with its bare-name copies hidden, and the text
+  // appended to Claude Code's prompt. Neither without a bundle.
+  plugin?: Plugin;
+  append?: string;
 };
+
+// A plugin as a process loads it: its folder, its name, and the skill and agent names whose bare
+// copies (an install.py install's `handoff` beside `harness:handoff`) it hides.
+export type Plugin = { path: string; name: string; skills: string[]; agents: string[] };
+
+// docs/Agent SDK.md, "Live run PL-2": `skillOverrides: off` takes a bare skill out of the model's
+// list, the menu and supportedCommands, and leaves the plugin's copy; it merges with your own
+// skillOverrides key by key, ours winning a shared key (run SO-1). A deny rule on a bare skill would
+// block the plugin's copy too, so agents alone get `Agent(<name>)` rules: the bare call fails, the
+// plugin's spawns, and the bare agent stays listed (Synopia lists no agents).
+function pluginOptions(p: Plugin): Pick<Options, 'plugins' | 'disallowedTools'> & { skillOverrides: Record<string, 'off'> } {
+  return {
+    plugins: [{ type: 'local', path: p.path }],
+    skillOverrides: Object.fromEntries(p.skills.map((s) => [s, 'off' as const])),
+    disallowedTools: p.agents.map((a) => `Agent(${a})`),
+  };
+}
 
 export type ProcessEvents = {
   onMessage: (m: SDKMessage) => void;
@@ -128,7 +149,9 @@ export function userMessage(content: Content, uuid: string): SDKUserMessage {
 // The start options (docs/Agent SDK.md, "Options Synopia passes"): permissionMode unset so your own
 // setting applies, except plan; settingSources at its default; `env` replaces the environment, so
 // the state flag goes on top of the inherited one. bashEditDiffEnabled: without it an SDK-driven
-// CLI writes no `bashEditDiff` (docs/Claude Code transcripts.md).
+// CLI writes no `bashEditDiff` (docs/Claude Code transcripts.md). The append needs Claude Code's
+// preset (an omitted systemPrompt is a minimal one) and `snapshot: false`, or a session first
+// started without it never gets it (docs/Agent SDK.md, "Live run PL-2", e).
 export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (data: string) => void): Options {
   const opts: Options = {
     cwd: o.cwd,
@@ -139,6 +162,13 @@ export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (d
     env: { ...process.env, [STATE_FLAG]: '1' },
     stderr,
   };
+  if (o.plugin) {
+    const p = pluginOptions(o.plugin);
+    opts.plugins = p.plugins;
+    opts.settings = { bashEditDiffEnabled: true, skillOverrides: p.skillOverrides };
+    if (p.disallowedTools?.length) opts.disallowedTools = p.disallowedTools;
+  }
+  if (o.append) opts.systemPrompt = { type: 'preset', preset: 'claude_code', append: o.append, snapshot: false };
   if (o.resume) opts.resume = o.resume;
   if (o.resume && o.fork) opts.forkSession = true;
   if (o.model) opts.model = o.model;
@@ -317,6 +347,24 @@ export class SessionProcess {
   }
 }
 
+// The errors system/init lists for this plugin (typings, `plugin_errors`): it names a plugin
+// `name@marketplace`, or `inline[N]` with the `path` of an entry that didn't load at all. Errors of
+// other plugins (your managed settings may enable some) are left out. `message` is display text,
+// cleaned and bounded here.
+export type PluginError = { type: string; message: string };
+export function pluginErrorsOf(init: object, plugin: Plugin): PluginError[] {
+  const list = (init as { plugin_errors?: unknown }).plugin_errors;
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((e) => {
+    if (!e || typeof e !== 'object') return [];
+    const { plugin: who, path, type, message } = e as Record<string, unknown>;
+    const ours = path === plugin.path || (typeof who === 'string' && who.split('@')[0] === plugin.name);
+    if (!ours) return [];
+    const text = typeof message === 'string' ? message.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim().slice(0, 200) : '';
+    return [{ type: typeof type === 'string' ? type : 'generic-error', message: text || 'unknown error' }];
+  });
+}
+
 // Plan approval: the allow result sets the mode back to the one before plan mode, as approving
 // ExitPlanMode doesn't (docs/Agent SDK.md, "Quirk: plan approval needs an explicit mode").
 export function planApproval(modeBefore: string): PermissionUpdate[] {
@@ -348,7 +396,9 @@ export function toolServer(name: string, version: string, tools: ToolDef[]): Mcp
 
 export type MenuCommand = { name: string; description: string; hint: string };
 export type MenuModel = { value: string; resolved: string | null; name: string; description: string; effort: string[] };
-export type FolderMenu = { commands: MenuCommand[]; models: MenuModel[] };
+// `aliases`: a bundled skill's bare name and the row it runs (`handoff` -> `harness:handoff`), only
+// when a plugin loads; the page sends a typed bare `/handoff` as the plugin's (FR-HAR-03).
+export type FolderMenu = { commands: MenuCommand[]; models: MenuModel[]; aliases?: Record<string, string> };
 
 export const PROBE_TIMEOUT_MS = 30_000;
 
@@ -362,17 +412,35 @@ export function unescapeHtml(s: string): string {
 }
 
 // One row per name, sorted by the page; a row Claude Code marks as its own wins a shared name,
-// as /name runs that one. Internal and server-only names are left out.
-export function toCommands(list: SlashCommand[]): MenuCommand[] {
+// as /name runs that one. Internal and server-only names are left out, and with a plugin the bare
+// copy of each of its skills (skillOverrides already hides them from a process that loads it).
+export function toCommands(list: SlashCommand[], plugin?: Plugin | null): MenuCommand[] {
+  const hidden = new Set(plugin?.skills ?? []);
   const byName = new Map<string, SlashCommand>();
   for (const c of list) {
     if (!c || typeof c.name !== 'string' || !c.name || c.name.startsWith('__') || HIDDEN_COMMANDS.has(c.name)) continue;
+    if (hidden.has(c.name) && !c.builtin) continue;
     const had = byName.get(c.name);
     if (!had || (c.builtin && !had.builtin)) byName.set(c.name, c);
   }
   return [...byName.values()].map((c) => ({
     name: c.name, description: unescapeHtml(c.description || ''), hint: unescapeHtml(c.argumentHint || ''),
   }));
+}
+
+// Each bundled skill the menu lists as `<plugin>:<name>`, by its bare name, unless a row of that
+// name stays (Claude Code's own command runs then).
+export function aliasesOf(commands: MenuCommand[], plugin: Plugin): Record<string, string> {
+  const names = new Set(commands.map((c) => c.name));
+  const out: Record<string, string> = {};
+  for (const s of plugin.skills) if (names.has(`${plugin.name}:${s}`) && !names.has(s)) out[s] = `${plugin.name}:${s}`;
+  return out;
+}
+
+// The menu from a command list: the rows, and with a plugin its aliases.
+export function menuOf(commands: SlashCommand[], models: MenuModel[], plugin?: Plugin | null): FolderMenu {
+  const rows = toCommands(commands, plugin);
+  return plugin ? { commands: rows, models, aliases: aliasesOf(rows, plugin) } : { commands: rows, models };
 }
 
 export function toModels(list: ModelInfo[]): MenuModel[] {
@@ -383,7 +451,7 @@ export function toModels(list: ModelInfo[]): MenuModel[] {
 }
 
 // Rejects with Error('timeout') after `timeoutMs`, or Error('aborted') when `signal` aborts.
-export async function readMenu(src: MenuSource, timeoutMs: number, signal?: AbortSignal): Promise<FolderMenu> {
+export async function readMenu(src: MenuSource, timeoutMs: number, signal?: AbortSignal, plugin?: Plugin | null): Promise<FolderMenu> {
   let timer: NodeJS.Timeout | undefined;
   let onAbort = () => {};
   const timeout = new Promise<never>((_, rej) => { timer = setTimeout(() => rej(new Error('timeout')), timeoutMs); });
@@ -394,7 +462,7 @@ export async function readMenu(src: MenuSource, timeoutMs: number, signal?: Abor
   });
   try {
     const [commands, models] = await Promise.race([Promise.all([src.supportedCommands(), src.supportedModels()]), timeout, aborted]);
-    return { commands: toCommands(commands ?? []), models: toModels(models ?? []) };
+    return menuOf(commands ?? [], toModels(models ?? []), plugin);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', onAbort);
@@ -408,14 +476,21 @@ function idlePrompt(stop: Promise<void>): AsyncIterable<SDKUserMessage> {
 
 // The menu of a folder with no running process: one idle query, closed once read or on timeout
 // (docs/Agent SDK.md, "Menu: commands and models"). It runs the folder's SessionStart hooks.
-export async function probeMenu(query: QueryFn, cwd: string, opts: { timeoutMs?: number; abortController: AbortController }): Promise<FolderMenu> {
+// The one background call that loads the plugin (it calls no model): its list is then a session's.
+export async function probeMenu(query: QueryFn, cwd: string, opts: { timeoutMs?: number; abortController: AbortController; plugin?: Plugin | null }): Promise<FolderMenu> {
   let release = () => {};
   const stop = new Promise<void>((r) => (release = r));
   let q: QueryLike | null = null;
   try {
-    q = query({ prompt: idlePrompt(stop), options: { cwd, abortController: opts.abortController } });
+    const options: Options = { cwd, abortController: opts.abortController };
+    if (opts.plugin) {
+      const p = pluginOptions(opts.plugin);
+      options.plugins = p.plugins;
+      options.settings = { skillOverrides: p.skillOverrides };
+    }
+    q = query({ prompt: idlePrompt(stop), options });
     if (!q.supportedCommands || !q.supportedModels) throw new Error('no menu calls');
-    return await readMenu(q as MenuSource, opts.timeoutMs ?? PROBE_TIMEOUT_MS, opts.abortController.signal);
+    return await readMenu(q as MenuSource, opts.timeoutMs ?? PROBE_TIMEOUT_MS, opts.abortController.signal, opts.plugin);
   } finally {
     release();
     try { q?.close?.(); } catch { /* already gone */ }
