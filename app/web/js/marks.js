@@ -38,19 +38,23 @@ export const MARKS = {
   s_fork: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-E2D6F8)" stroke-width="1.4"/><circle cx="2.9" cy="2.9" r="1.6" fill="var(--mk-8250DF)"/><circle cx="9.1" cy="2.9" r="1.6" fill="var(--mk-8250DF)"/></svg>'],
   s_shell: ['', SVG + '<path d="M1.8 3.2 5 6 1.8 8.8" stroke="var(--mk-0B7A82)" stroke-width="1.8"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-0B7A82)" stroke-width="1.9"/></svg>'],
   s_mon: ['', SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-0E6BA8)" stroke-width="1.4"/><line x1="6" y1="6" x2="6" y2="2.6" stroke="var(--mk-0E6BA8)" stroke-width="1.6"/></svg>'],
+  /* a scheduled task (2026-11-30): a clock face, its hands at twelve and three, in slate; always still, as it waits
+     for its time and doesn't run. Your queued message's clock is blue, with its hand at four */
+  s_cron: ['', SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--k-cron)" stroke-width="1.4"/><path d="M6 2.9V6h2.6" stroke="var(--k-cron)" stroke-width="1.4"/></svg>'],
 };
 export const ind = (k, size) => {
   const p = MARKS[k]; if (!p) throw new Error("no indicator " + k);
   return `<span class="ind ${p[0]}" role="img" aria-hidden="true"${size ? ` style="font-size:${size}px"` : ""}>${p[1]}</span>`;
 };
-export const KG = { sub: ["subagent"], fork: ["fork"], shell: ["shell"], mon: ["monitor"] };
+export const KG = { sub: ["subagent"], fork: ["fork"], shell: ["shell"], mon: ["monitor"], cron: ["scheduled"] };
 /* kind tag: the still version of the kind's own mark plus its name (no person or eye glyphs) */
 export const kind = (k, glyphOnly) => `<span class="kind kd-${k}${glyphOnly ? " g" : ""}"${glyphOnly ? ` title="${KG[k][0]}" aria-label="${KG[k][0]}" role="img"` : ""}>${ind("s_" + k)}${glyphOnly ? "" : KG[k][0]}</span>`;
 
 /* which mark each thing shows: a session's comes with its state (status.ts sessionState) */
 export const sessionMark = s => ind(s.state.mark);
-export const kindKey = x => x.agent ? (x.agent.fork ? "fork" : "sub") : x.bg ? (x.bg.kind === "monitor" ? "mon" : "shell") : "sub";
+export const kindKey = x => x.cron ? "cron" : x.agent ?(x.agent.fork ? "fork" : "sub") : x.bg ? (x.bg.kind === "monitor" ? "mon" : "shell") : "sub";
 export function bgMarkKey(x) {
+  if (x.cron) return "s_cron"; // a scheduled task's mark is still, scheduled or not
   if (x.running) return "k_" + kindKey(x);
   if (x.agent && x.agent.review) return "review"; // a finished deliverable not marked reviewed (the backend's flag)
   if (x.failed) return "failed";

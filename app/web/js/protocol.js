@@ -93,6 +93,8 @@ export const SERVER = {
     id: "str", replaces: "str?", title: "str?", name: "str?", now: "str?", cwd: "str?", prs: "arr?", state: "obj?",
     model: "any", effort: "any", ask: "obj?", outbox: "arr?", bang: "obj?", bangs: "arr?", held: "arr?",
     agents: "arr?", background: "arr?", stream: "str?", layout: "obj?", gone: "bool?",
+    /* its process's scheduled tasks (R7.1, 2026-11-30): [{id, schedule, recurring, prompt}] */
+    crons: "arr?",
   },
   /* a session started another (Synopia's start_session tool, R3.15): a page viewing `from` shows `sid` */
   started: { sid: "str", from: "str" },

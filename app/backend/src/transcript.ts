@@ -27,7 +27,7 @@ export type Output = { text: string; lines: number; cut: boolean; interrupted?: 
 // content); the page loads it from `GET /api/image`. `w` and `h` come from the image's header when cheap.
 export type ImageRef = { ref: string; mediaType: string; w?: number; h?: number };
 export type Item = {
-  id: string; k: 'you' | 'claude' | 'tool' | 'report' | 'ask' | 'title' | 'bang' | 'moved' | 'resumed' | 'aside'; ts: string | null;
+  id: string; k: 'you' | 'claude' | 'tool' | 'report' | 'ask' | 'title' | 'bang' | 'moved' | 'resumed' | 'aside' | 'sched'; ts: string | null;
   // aside: f, f interrupted the turn for your queued messages (R9.8, 2026-11-26): the live line as it was then, a
   // still record. `step`: the main step it named (a tool item's id), none while Claude only wrote or thought.
   // claude: `aside` is the id of the aside whose interrupted reply this text was, so it shows greyed above it.
@@ -35,7 +35,7 @@ export type Item = {
   cwd?: string; // moved: the folder the session continues in (R3.11), as the page shows it
   cmd?: string; sh?: BashOutput; // bang: a bash-mode command (`!`) and its output, from Synopia or the CLI (R5.13)
   title?: string; by?: 'claude' | 'you'; // title: the shown title changed to this, renamed by you (custom-title) or by Claude
-  text?: string; images?: number; workedMs?: number; // you (workedMs also a bang that started a turn)
+  text?: string; images?: number; workedMs?: number; // you (workedMs also a bang that started a turn); sched: the fired task's prompt
   queued?: boolean; // you, bang: a message a running turn took in from its queue (a `queued_command`), not a turn's start
   // you: an interrupt marker. `interrupted`: you stopped the turn; `turnedDown`: you turned a tool
   // down and Claude carries on (docs/Claude Code transcripts.md#interrupts).
@@ -711,6 +711,16 @@ export class Transcript {
       r.afterMarker = false;
       r.lastErrors = [];
       r.lastYou = this.put({ id: uuid, k: 'resumed', ts: u.ts });
+      this.opened(u.ts);
+      return;
+    }
+    // A scheduled task fired (2026-11-30): its prompt opens Claude's turn as yours would, shown as the task's
+    // line, not as your message (docs/Claude Code transcripts.md, "A scheduled task's turn")
+    if (body.kind === 'scheduled') {
+      r.turnOpen = true;
+      r.afterMarker = false;
+      r.lastErrors = [];
+      r.lastYou = this.put({ id: uuid, k: 'sched', ts: u.ts, text: clip(text) });
       this.opened(u.ts);
       return;
     }

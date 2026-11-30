@@ -123,6 +123,37 @@ test('session: idle, running, ending at the idle end, idle at the exit, then run
   t.sessions.stop();
 });
 
+// The Stop hook's `session_crons` (docs/Agent SDK.md, "Scheduled tasks"): what a turn's end gives the hook.
+const stopHook = (c: { options: { hooks?: Record<string, { hooks: ((i: unknown, id: undefined, o: { signal: AbortSignal }) => Promise<unknown>)[] }[]> } }, crons: unknown[], extra: object = {}) =>
+  Promise.all((c.options.hooks?.Stop ?? []).flatMap((m) => m.hooks.map((h) => h({ hook_event_name: 'Stop', session_crons: crons, ...extra }, undefined, { signal: new AbortController().signal }))));
+const CRON = { id: 'a1b2c3d4', schedule: '0 9,14 * * 1-5', recurring: true, prompt: 'Look at the overnight build.' };
+
+test('session: a scheduled task keeps the process past the idle time; with none left the idle end applies again (2026-11-30)', async () => {
+  const t = setup({ idleMs: 30 });
+  t.sessions.get(SID)!.send('make a schedule');
+  const c = t.q.calls[0];
+  assert.ok(c.options.hooks?.Stop?.length, 'a Stop hook reads the scheduled tasks');
+  await stopHook(c, [CRON]);
+  emit(c, RESULT);
+  await tick(60);
+  assert.equal(c.out.ended, false, 'no idle end while a task is scheduled');
+  assert.deepEqual(t.s().scheduled, [CRON]);
+  const meta = t.take('session').filter((m) => m.id === SID).at(-1) as { crons?: unknown[] };
+  assert.deepEqual(meta.crons, [CRON], 'the page gets the task');
+  // a subagent's Stop changes nothing; the task fires and is deleted in that turn
+  await stopHook(c, [], { agent_id: 'a0' });
+  assert.equal(t.s().scheduled.length, 1);
+  emit(c, { type: 'system', subtype: 'init', session_id: SID });
+  await stopHook(c, []);
+  emit(c, RESULT);
+  await tick(60);
+  assert.equal(c.out.ended, true, 'the idle end, once no task is left');
+  await tick();
+  assert.deepEqual(t.s().scheduled, []);
+  assert.ok(t.logs.includes('session.crons'));
+  t.sessions.stop();
+});
+
 test('session: the start check runs first; messages wait in starting, then go in order (FR-SES-11)', async () => {
   const t = setup({ confirm: true });
   assert.equal(t.sessions.get(SID)!.send('one').ok, true);

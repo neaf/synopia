@@ -17,6 +17,7 @@ What the CLI writes to disk is in [Claude Code transcripts](Claude%20Code%20tran
 | `permissionMode` | unset, `plan` for a plan session | the user's `auto` applies |
 | `resume`, `model`, `effort`, `allowedTools` | per session | |
 | `mcpServers` | `{synopia: <a fresh in-process server>}` | Synopia's tools for agents (below) |
+| `hooks` | `{Stop: [one callback]}` on a session's process (2026-11-30) | the scheduled tasks (below, "Scheduled tasks"); it returns `{}` |
 | `title` | unset (2026-11-25) | the CLI writes it as a `custom-title` record, which Claude's titles never replace; a started session's title is seeded as its written title instead (`writer.ts` `seedTitle`) |
 
 Code: `sdk.ts` `buildOptions`. Test: `sdk.test.ts`.
@@ -43,6 +44,38 @@ Code: `sdk.ts` `buildOptions`. Test: `sdk.test.ts`.
 - Order seen (one main turn that starts a background Agent and then replies): `session_state_changed: running`, `system/init`, `assistant` (Agent `tool_use`), `background_tasks_changed` (1), `task_started` (`local_agent`, `is_backgrounded: true`), `user` (`tool_result`), `assistant` (text), `result/success`. Then nothing on the main thread while the subagent runs: its own `assistant`, `user` and `task_progress` messages, but no state event. Then `task_updated`, `task_notification` (`completed`), `background_tasks_changed` (0), `system/init`, `assistant`, `result/success` (`origin.kind: task-notification`), and only then `session_state_changed: idle`.
 - Workaround: `status.ts` ends the main turn at its `result`, with or without the flag. A `running` or `requires_action` after the result and before `idle` opens no turn; `system/init` or a send does. A result whose documented `queued_turn_count` is above 0 keeps the turn running, because more of your turns follow.
 - Code: `status.ts` `SessionStatus.result`, `stateChanged`; `session.ts` `onMessage`. Test: `status.test.ts` ("a background task keeps the state running past the result"). Source: one scripted check (SDK 0.3.330, 2026-11-26).
+
+## Scheduled tasks
+
+2026-11-30, the user: "Is the cron going to work in synopia?". Claude in a session can schedule a prompt (CronCreate, ScheduleWakeup, `/loop`). Such a task fires only while the session's Claude Code process runs and is idle, so Synopia's 30-minute idle end used to stop it from firing.
+
+### Documented surface
+
+- [Run prompts on a schedule](https://code.claude.com/docs/en/scheduled-tasks): "Tasks only fire while Claude Code is running and idle"; a fire "waits until the current turn ends" when Claude is busy, and there is no catch-up beyond one fire. A one-shot "deletes itself after running". "Recurring tasks automatically expire 30 days after creation. The task fires one final time, then deletes itself" (7 days for tasks made before v2.1.330). A resume "restores tasks scheduled with `CronCreate`", except expired recurring ones, one-shots whose time passed and self-paced `/loop`s. Times are local; the cron field is the standard five. A session holds up to 50. `CLAUDE_CODE_DISABLE_CRON=1` turns the scheduler off.
+- Typings: `StopHookInput.session_crons?: SessionCronSummary[]` (also on `SubagentStopHookInput`): "Session-scoped cron tasks (CronCreate, ScheduleWakeup, /loop) that will wake this session later. Empty array when none are scheduled." `SessionCronSummary` is `{id, schedule, recurring, prompt}`: `schedule` a cron expression, `recurring` false for one-shot wakeups whose cron field encodes a single fire time, `prompt` capped at 1000 characters with an in-string "… [+N chars]" marker.
+- Typings, not seen on this path: `UserPromptSubmitHookInput.source` names `schedule_wakeup` and `loop_wakeup` ("Payloads may omit it while the field rolls out"); `SDKMessageOrigin` `task-notification` has the subkind `scheduled-trigger`, which a local host declares only for its own scheduled runs (`CLAUDE_CODE_HOST_SCHEDULED_RUN=1`).
+
+### Live run CR-1
+
+One scripted check, 2026-11-30 (SDK 0.3.330 with its bundled CLI; haiku; `app/backend/perf/crons.mjs`, scratch folder `/tmp/synopia-croncheck`; shapes only; its session files deleted after). One process with a Stop and a UserPromptSubmit callback hook: Claude made a recurring task (`* * * * *`) and a one-shot two minutes on, both fired, then Claude deleted the recurring one.
+
+| Question | What happened |
+|---|---|
+| Does the callback Stop hook get `session_crons`? | Yes, at every main turn's end, before `result`. Input keys: `background_tasks, cwd, effort, hook_event_name, last_assistant_message, permission_mode, prompt_id, session_crons, session_id, stop_hook_active, transcript_path`. Each entry exactly `id, prompt, recurring, schedule` (`string, string, boolean, string`). |
+| After the CronCreate turn | both tasks, `recurring` true and false |
+| A fired task's turn on the stream | `session_state_changed: running`, `system/init`, the `assistant` messages, `result/success` (no `origin`, `queued_turn_count: 0`), `session_state_changed: idle`; no `user` message. Fires were 30 to 60 s apart for `* * * * *` (jitter). |
+| The one-shot's own turn | its Stop listed the recurring task alone: the one-shot was gone by the end of the turn it fired |
+| After CronDelete | `session_crons: []` |
+| UserPromptSubmit `source` | absent, for your prompts and for the fired ones |
+| The transcript | see [Claude Code transcripts](Claude%20Code%20transcripts.md#a-scheduled-tasks-turn); with the hook, every turn wrote a `stop_hook_summary` |
+
+### What Synopia does
+
+- `sdk.ts` `buildOptions` passes the one Stop callback on a session's process; `cronsOf` reads `session_crons` (an input with `agent_id`, a subagent's, is skipped; no field at all, an older CLI, changes nothing) and `SessionProcess` hands the list to `session.ts` `setCrons`, its one owner. The writer, the assessment and the probes get no hook.
+- While the list isn't empty `armIdle` arms no idle end; once it is empty the idle end applies again. A process that ends clears it.
+- An `init` while the list isn't empty starts a turn even in a process that took only bash mode's context, as a fired task's turn has no message of ours.
+- The list goes to the page as the session meta's `crons`; the panel and the sidebar draw it (R7.1, `rail.js`, `format.js` `cronWords`).
+- Code: `sdk.ts` `cronsOf`, `buildOptions`; `session.ts` `setCrons`, `armIdle`, `onMessage`; `publisher.ts` `metaOf`. Test: `sdk.test.ts` ("scheduled tasks come from the Stop hook's session_crons …"), `session.test.ts` ("a scheduled task keeps the process past the idle time …"), page check `schedule`.
 
 ## Streaming input and control calls
 
@@ -525,7 +558,7 @@ One scripted check, 2026-11-26 (same SDK and CLI; `/tmp/synopia-ar1b/check.mjs`,
 ## Process cost
 
 - An idle `claude` child is 256 MB just after its turn, 140 to 175 MB at 25 to 80 s, 100 to 155 MB after 90 s (macOS compresses idle pages). Each writer call adds one more `claude` (245 to 290 MB) for a few seconds.
-- Idle session processes end after 30 min.
+- Idle session processes end after 30 min, unless a scheduled task waits to fire (2026-11-30, "Scheduled tasks").
 - The backend stays under 200 MB RSS with the 15 largest sessions open (309 MB of JSONL); first view under 0.7 s.
 
 Source: `app/backend/perf/transcripts.mjs`, `processes.mjs` (2026-11-23, 16 GB machine).
@@ -543,6 +576,7 @@ Source: `app/backend/perf/transcripts.mjs`, `processes.mjs` (2026-11-23, 16 GB m
 - `resume` with `forkSession: true` gives a new id and copies the transcript into the new cwd's project folder with the new id and folder ("Resume and fork in another folder"); a process that took only `shouldQuery: false` context sends `system/init` and no turn.
 - A `call` step calls one of Synopia's own tools as the CLI does ("Synopia's tools for agents"): the `tool_use` record, `canUseTool` with no suggestions, the tool from the session's `mcpServers` (`agent-tools.ts` `callServed`), then the `tool_result` record, text blocks when it ran, a string with `is_error` when it refused or was denied. A new session's `Options.title` becomes a `custom-title` record with its first prompt.
 - MCP: every query answers `mcpServerStatus`, `reconnectMcpServer` and `toggleMcpServer` from the script's `mcp.servers`, a session's own `mcpServers` as `source: sdk` (no reconnect, as MC-1), a disabled one refusing a reconnect; `Scripted.mcpRunner` is a pretend `claude mcp login|logout`: a sign-in takes `mcp.loginMs`, and the next reconnect connects; a login asked with no pty fails as the CLI's does (MC-2), and an abort (Cancel) ends it ("MCP servers: status, sign-in").
+- A `crons` step runs the query's Stop hooks with that list as `session_crons`, as the CLI does at a main turn's end ("Scheduled tasks", 2026-11-30). It still writes no `stop_hook_summary`, so the page checks keep the turn end that comes from `result` alone (an interrupted turn has no other); `transcript.test.ts` pins the `stop_hook_summary` path.
 - A `retry` step reports a retried request as the CLI does ("Retried requests"): the transcript's `system/api_error` record with the sentence, then `system/api_retry`. Under the script the credential refresh runs its command with `sh -lc`, guesses no `awsAuthRefresh`, and runs again after 1.5 s instead of 60 s (`main.ts`).
 - `listSessions()` gives one `SDKSessionInfo` per fixture transcript: `cwd` and `firstPrompt` from its records, `customTitle` and `summary` from its `custom-title` and `ai-title` records, `lastModified` from its mtime.
 

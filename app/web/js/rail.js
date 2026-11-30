@@ -7,7 +7,7 @@
    over sooner gets no card and no Past line. */
 import { store, cur, view, mounted, nowish, agentsOf, agentById, bgById, bgAll, agentMs, isClaudeBg } from "./state.js";
 import { bgState, cardDue, whoHTML } from "./runs.js";
-import { esc, live, took, hhmm } from "./format.js";
+import { esc, live, took, hhmm, cronWords } from "./format.js";
 import { ind, kind, KG, kindKey, bgMarkKey, sessionMark } from "./marks.js";
 import { lineTweens, graceScan, inGrace } from "./tween.js";
 
@@ -19,7 +19,8 @@ const whoOf = b => b.own ? "you" : b.creds ? "synopia" : "claude";
 const timed = b => !isClaudeBg(b) && !b.step && b.cardAt !== null && b.cardAt !== undefined;
 const carded = b => isClaudeBg(b) || timed(b);
 const due = b => isClaudeBg(b) || cardDue(b);
-const hasBackground = s => agentsOf(s).length || bgOf(s).some(b => carded(b) && (bgState(b) !== "running" || due(b)));
+const cronsOf = s => Array.isArray(s.crons) ? s.crons : [];
+const hasBackground = s => agentsOf(s).length || cronsOf(s).length || bgOf(s).some(b => carded(b) && (bgState(b) !== "running" || due(b)));
 /* a run's card came due since `from` (main.js's tick renders the panel then) */
 export const cardsDue = (s, from, to) => bgOf(s).some(b => timed(b) && b.cardAt > from && b.cardAt <= to);
 const bgMs = b => (b.end ? new Date(b.end) : (bgState(b) === "timed out" ? new Date(new Date(b.start).getTime() + b.timeout) : nowish)) - new Date(b.start);
@@ -36,7 +37,9 @@ export function scanGrace() {
    first). One that just finished stays in it for its grace; a run shows once its card is due. A subagent waiting on its
    own background work runs: it stays with the still kind mark, its shells under it (docs/Claude Code transcripts.md,
    "A subagent waiting on its own background work"). `past`: the rest, newest first. The sidebar's sub-lines draw this
-   same tree (R4.2, 2026-11-27), so the two can't drift apart. */
+   same tree (R4.2, 2026-11-27), so the two can't drift apart. The session's scheduled tasks come last, one still line
+   each with its schedule in words, for as long as its process has them (2026-11-30): they run nothing until they fire,
+   and a fired one's turn is the main conversation's. */
 const KIND_ORDER = { fork: 0, sub: 1, shell: 2, mon: 3 };
 function itemsOf(s) {
   const all = [
@@ -51,10 +54,14 @@ function itemsOf(s) {
   const up = x => x.bg ? x.bg.agentId : x.agent ? x.agent.parent : null;
   const parentOf = x => up(x) && running.some(y => y.agent && y.agent.id === up(x)) ? up(x) : null;
   for (const x of running) x.kids = x.agent ? running.filter(y => parentOf(y) === x.agent.id) : [];
-  return { tree: running.filter(x => !parentOf(x)), past };
+  const crons = cronsOf(s).map(c => ({ key: "cron:" + c.id, cron: c, name: String(c.prompt || "").split("\n")[0], when: cronWords(c.schedule, c.recurring !== false), running: false, shown: true, kids: [] }));
+  return { tree: [...running.filter(x => !parentOf(x)), ...crons], past };
 }
 /* the Main conversation tree of a session (the sidebar's sub-lines, R4.2) */
 export const mainTree = s => itemsOf(s).tree;
+/* a scheduled task's line: the clock, its prompt's first line, "scheduled" and its schedule in words. No timer and
+   nothing to open: it is a plan, not work (2026-11-30) */
+const cronHTML = x => `<div class="kid" data-line="${esc(x.key)}"><i class="tg"></i><div class="card kc-cron sched" title="${esc(x.cron.schedule)}">${ind("s_cron")}<span class="n">${esc(x.name)}</span><span class="m"><span class="kw">${esc(KG.cron[0])}</span>, ${esc(x.when)}</span><span class="d"></span></div></div>`;
 /* No Stop row (author, 2026-11-24): it moved the panel when switching subagents. A key comes when it's
    needed; until then a runaway background task ends with its session. */
 /* A: the subagent shown, B: the shell or monitor shown (R7.2: each opens in the pane, no card expands) */
@@ -67,7 +74,7 @@ export function railHTML(s, A, B = null) { // exported for the escape test
   return `<aside class="rail panel" aria-label="Background work" data-sid="${esc(s.id)}">
     <div class="now">
       <button class="main-row" data-back-main data-state="${s.state.light}" aria-current="${!A && !B}">${sessionMark(s)}<b>Main conversation</b><span class="m">${(n => n ? `${n} running in the background` : "Nothing running in the background")(now.filter(x => x.running && (!x.bg || isClaudeBg(x.bg))).length)}</span><span class="w">${esc(s.state.light === "red" ? "Needs you" : s.state.resting ? "Idle" : s.state.word)}</span></button>
-      ${(function kids(xs) { return xs.length ? `<div class="kids">${xs.map(x => { const ks = x.kids; return `<div class="kid${ks.length ? " parent" : ""}" data-line="${esc(x.key)}"><i class="tg"></i><button class="card kc-${kindKey(x)}${x.running ? "" : " ended"}${x.waiting ? " waiting" : ""}${x.waits ? " waits" : ""}" ${attrs(x)}>${x.waits ? ind("pause") : x.waiting ? ind("s_" + kindKey(x)) : x.running ? ind(bgMarkKey(x)) : `<span class="pm">${ind(bgMarkKey(x))}${ind("s_" + kindKey(x))}</span>`}<span class="n">${whoHTML(x.who)}${esc(x.name)}</span><span class="m"><span class="kw">${esc(KG[kindKey(x)][0])}</span>, ${x.waits ? "waits for input" : `started ${x.who === "you" ? "by you " : x.who === "synopia" ? "by Synopia " : ""}${hhmm(x.start)}`}${x.waiting ? ", waiting on its background work" : ""}</span><span class="d">${x.running ? live(x.start, x.ms) : took(x.ms)}</span></button>${kids(ks)}</div>`; }).join("")}</div>` : ""; })(now)}
+      ${(function kids(xs) { return xs.length ? `<div class="kids">${xs.map(x => { if (x.cron) return cronHTML(x); const ks = x.kids; return `<div class="kid${ks.length ? " parent" : ""}" data-line="${esc(x.key)}"><i class="tg"></i><button class="card kc-${kindKey(x)}${x.running ? "" : " ended"}${x.waiting ? " waiting" : ""}${x.waits ? " waits" : ""}" ${attrs(x)}>${x.waits ? ind("pause") : x.waiting ? ind("s_" + kindKey(x)) : x.running ? ind(bgMarkKey(x)) : `<span class="pm">${ind(bgMarkKey(x))}${ind("s_" + kindKey(x))}</span>`}<span class="n">${whoHTML(x.who)}${esc(x.name)}</span><span class="m"><span class="kw">${esc(KG[kindKey(x)][0])}</span>, ${x.waits ? "waits for input" : `started ${x.who === "you" ? "by you " : x.who === "synopia" ? "by Synopia " : ""}${hhmm(x.start)}`}${x.waiting ? ", waiting on its background work" : ""}</span><span class="d">${x.running ? live(x.start, x.ms) : took(x.ms)}</span></button>${kids(ks)}</div>`; }).join("")}</div>` : ""; })(now)}
     </div>
     ${(rv => rv.length ? `<div class="review"><h3>To review <span class="cnt">${rv.length}</span></h3>
       ${rv.map(x => `<div class="rv"><button class="rv-open" ${attrs(x)}>${ind("review")}<span class="n">${esc(x.name.replace(/^for review:\s*/i, ""))}</span><span class="m">${kind(kindKey(x))} finished ${hhmm(x.end)}</span></button>

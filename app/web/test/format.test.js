@@ -1,7 +1,7 @@
 // format.js: escaping, durations, clocks and the model label, in Node (the module is DOM-free).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { esc, took, tookLive, dur, left, live, age, until, hhmm, markTime, markAt, modelLabel } from "../js/format.js";
+import { esc, took, tookLive, dur, left, live, age, until, hhmm, markTime, markAt, modelLabel, cronWords } from "../js/format.js";
 
 test("esc escapes the five characters, and null as empty", () => {
   assert.equal(esc(`<a href="x" title='y'>&</a>`), "&lt;a href=&quot;x&quot; title=&#39;y&#39;&gt;&amp;&lt;/a&gt;");
@@ -64,6 +64,29 @@ test("markTime: the time to the second today, the day and month before it on ano
     assert.equal(markTime("not a time", now), "");
     assert.equal(markAt(null), "");
     assert.equal(markAt(Date.UTC(2026, 10, 26, 16, 34, 12)), ' data-at="2026-11-26T16:34:12.000Z"');
+  } finally { delete globalThis.SYNOPIA_CLOCK24; }
+});
+
+test("cronWords: a scheduled task's cron expression in words, else the expression (2026-11-30)", () => {
+  try {
+    globalThis.SYNOPIA_CLOCK24 = true;
+    assert.match(cronWords("0 9,14 * * 1-5"), /^weekdays at 9.00 and 14.00$/);
+    assert.match(cronWords("30 8 * * *"), /^every day at 8.30$/);
+    assert.match(cronWords("0 10 * * 0,6"), /^weekends at 10.00$/);
+    assert.match(cronWords("0 17 * * 5"), /^Fridays at 17.00$/);
+    assert.match(cronWords("0 9 * * 1,4"), /^Mondays and Thursdays at 9.00$/);
+    assert.match(cronWords("0 6 1 * *"), /^on day 1 of each month at 6.00$/);
+    assert.match(cronWords("5 15 30 11 *", false), /^once on 30 \S+ at 15.05$/, "a one-shot's single fire time");
+    assert.match(cronWords("0 12 * * *", false), /^once at 12.00$/);
+    assert.equal(cronWords("* * * * *"), "every minute");
+    assert.equal(cronWords("*/10 * * * *"), "every 10 minutes");
+    assert.equal(cronWords("7 * * * *"), "every hour at :07");
+    assert.equal(cronWords("15 */2 * * *"), "every 2 hours at :15");
+    assert.equal(cronWords("0 9 1-7 * 1"), "0 9 1-7 * 1", "both day fields: left as written");
+    assert.equal(cronWords("0,15,30,45 9,10 * * *"), "0,15,30,45 9,10 * * *", "more than four times: left as written");
+    assert.equal(cronWords("bad"), "bad");
+    globalThis.SYNOPIA_CLOCK24 = false;
+    assert.match(cronWords("0 14 * * 1-5"), /^weekdays at 2.00\s?PM$/i);
   } finally { delete globalThis.SYNOPIA_CLOCK24; }
 });
 

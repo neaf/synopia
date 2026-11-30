@@ -30,5 +30,6 @@
   "outbox": [],
   "bang": null,
   "bangs": [],
-  "gone": false
+  "gone": false,
+  "crons": []
 }

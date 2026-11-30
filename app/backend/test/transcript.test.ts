@@ -623,6 +623,20 @@ test('turn: Synopia\'s resume after a credential refresh is its own quiet item, 
   assert.equal(t.items.find((i) => i.id === 'u2')?.workedMs, 60_000, 'the resumed turn has its time');
 });
 
+test('turn: a scheduled task\'s fired prompt is its own item, not your prompt, and opens a turn (2026-11-30)', () => {
+  // docs/Claude Code transcripts.md, "A scheduled task's turn" (perf/crons.mjs; invented values)
+  const t = new Transcript({ home: HOME });
+  t.pushAll([typed('u1', 'Go', ago(5)), replied('a1', ago(5), [{ type: 'text', text: 'Scheduled.' }]), { type: 'system', subtype: 'stop_hook_summary', timestamp: ago(5) }]);
+  t.pushAll([{ type: 'user', uuid: 'u2', timestamp: ago(3), isMeta: true, promptSource: 'system', turnOrigin: 'scheduled', message: { role: 'user', content: 'Look at the overnight build.' } }]);
+  assert.deepEqual(t.items.at(-1), { id: 'u2', k: 'sched', ts: ago(3), text: 'Look at the overnight build.' });
+  assert.equal(t.turnRunning(NOW, QUIET), true);
+  t.pushAll([replied('a2', ago(2), [{ type: 'text', text: 'Green.' }]), { type: 'system', subtype: 'stop_hook_summary', timestamp: ago(2) }]);
+  assert.equal(t.turnRunning(NOW, QUIET), false);
+  assert.equal(t.items.find((i) => i.id === 'u2')?.workedMs, 60_000, 'the task\'s turn has its time');
+  t.pushAll([{ type: 'user', uuid: 'u3', timestamp: ago(1), isMeta: true, message: { role: 'user', content: 'a note' } }]);
+  assert.equal(t.items.at(-1)?.k, 'claude', 'any other isMeta record is still skipped');
+});
+
 test('turn: quiet for 30 min with no tool waiting is your turn; a tool without its result runs on', () => {
   const t = new Transcript({ home: HOME });
   t.pushAll([typed('u1', 'Go', ago(45)), replied('a1', ago(44), [{ type: 'text', text: 'On it.' }])]);

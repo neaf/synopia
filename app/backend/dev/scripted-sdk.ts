@@ -58,6 +58,9 @@ export type Step = {
   // a request the CLI retries, as it reports one: the `system/api_error` record with its sentence in the
   // transcript, then the `system/api_retry` message (docs/Agent SDK.md, "Retried requests")
   retry?: { attempt: number; max: number; delayMs: number; status: number | null; error: string; text: string; credential?: boolean };
+  // the scheduled tasks the CLI lists at a main turn's end: the query's Stop hooks run with them as
+  // `session_crons` (docs/Agent SDK.md, "Scheduled tasks")
+  crons?: { id: string; schedule: string; recurring: boolean; prompt: string }[];
 };
 export type SessionScript = {
   // seeded into a fresh state folder: the status and its age, the open entry's folder, and how long
@@ -414,6 +417,12 @@ class ScriptedSession implements QueryLike {
     if (t.cancelled || this.out.closed) return { answer: null };
     if (step.append) this.env.append(this.sid, this.cwd, step.append);
     if (step.send !== undefined) this.env.send(this.sid, step.send);
+    if (step.crons) {
+      // the CLI runs the query's Stop hooks at a main turn's end, with the scheduled tasks in `session_crons`
+      // (perf/crons.mjs; docs/Agent SDK.md, "Scheduled tasks")
+      const input = { hook_event_name: 'Stop', session_id: this.sid, transcript_path: '', cwd: this.cwd, stop_hook_active: false, background_tasks: [], session_crons: step.crons };
+      for (const m of this.options.hooks?.Stop ?? []) for (const h of m.hooks) await h(input as never, undefined, { signal: new AbortController().signal });
+    }
     if (step.retry) {
       const r = step.retry;
       this.env.append(this.sid, this.cwd, [{

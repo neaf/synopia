@@ -327,6 +327,8 @@ export function itemsHTML(items, sessionBusy, s) {
     if (it.k === "tool") { run.push(it); if (it.patch || it.patches) turnPatches.push(it); if (it.ts) lastTs = it.ts; continue; }
     /* Synopia resumed a turn the credentials failed (R8.2, 2026-11-26): a quiet line, not your band, that opens Claude's turn */
     if (it.k === "resumed") { prompt(null, it.ts, it.id, `<div class="done retitle resumed">Resumed after the credential refresh</div>`); turnMs = it.workedMs || null; lastTs = it.ts; continue; }
+    /* a scheduled task fired (2026-11-30): its prompt opens Claude's turn, as the task's line with the clock mark, not your band */
+    if (it.k === "sched") { prompt(null, it.ts, it.id, `<div class="ln sched"><span class="g"${markAt(it.ts)}>${ind("s_cron")}</span><div><span class="name">Scheduled task</span><div class="md">${md(it.text || "")}</div></div></div>`); turnMs = it.workedMs || null; lastTs = it.ts; continue; }
     if (it.k === "you") { const mid = !!it.queued && !!turnStart && !turnMs; prompt(youBody(it, view), it.ts, it.id, null, mid); turnMs = it.workedMs || (mid ? turnMs : null); lastTs = it.ts; continue; }
     /* a bash-mode command: on your prompt's band. Synopia's end of one starts Claude's turn (R5.13, 2026-11-27),
        so its row is that turn's start; one a running turn took in from its queue (or that runs during a turn)

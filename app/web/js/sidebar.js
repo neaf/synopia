@@ -31,7 +31,8 @@ export function rowHTML(s) {
 /* The sub-lines: the panel's Main conversation tree, item for item (R4.2, R7.1, 2026-11-27, the user: "Render exactly
    what we have inside the right panel. Even if there's 10 items, 3 levels deep, it's fine."). Each subagent, fork,
    shell and monitor, yours and the refresh too, has its own line under what started it, one level deeper each, in the
-   panel's order, with its name and kind mark. No count lines, no cap. The tree is rail.js's (mainTree). */
+   panel's order, with its name and kind mark. No count lines, no cap. The tree is rail.js's (mainTree), the
+   session's scheduled tasks last, each its clock and its prompt (2026-11-30). */
 function subLines(s) {
   const lines = (x, d) => [subLine(x, d), ...x.kids.flatMap(y => lines(y, d + 1))];
   return mainTree(s).flatMap(x => lines(x, 0)).join("");
@@ -41,8 +42,8 @@ function subLines(s) {
    (2026-11-27, the user: "First subagent is saying waiting -> I know spinner is not moving. Let's remove all the times.") */
 function subLine(x, depth) {
   const k = kindKey(x), at = depth ? ` style="--depth:${depth}"` : "";
-  const mark = x.waits ? ind("pause") : x.waiting ? ind("s_" + k) : x.running ? ind("k_" + k) : `${ind(bgMarkKey(x))}${ind("s_" + k)}`;
-  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.agent ? "a:" : "b:"}${esc(x.key)}"${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
+  const mark = x.cron ? ind("s_cron") : x.waits ? ind("pause") : x.waiting ? ind("s_" + k) : x.running ? ind("k_" + k) : `${ind(bgMarkKey(x))}${ind("s_" + k)}`;
+  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
 }
 /* the row's state words, as in the status storyboard: working ones without an age, the rest with one. A command that
    runs has its timer, from its start (status.ts commandOf); idle with background work has no age (R8.2, 2026-11-27) */

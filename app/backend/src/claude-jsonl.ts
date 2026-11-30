@@ -227,6 +227,9 @@ export type UserBody =
   | { kind: 'interrupt'; interrupt: Interrupt }
   | { kind: 'moved'; to: string } // Synopia continued the session in another folder (movedContext)
   | { kind: 'resumed' } // Synopia resumed a turn that failed on the credentials, once they were refreshed (RESUME_TEXT)
+  // A scheduled task fired (CronCreate, ScheduleWakeup, /loop): its prompt starts a turn, though nobody typed it.
+  // An isMeta record with `turnOrigin: 'scheduled'` (docs/Claude Code transcripts.md, "A scheduled task's turn").
+  | { kind: 'scheduled' }
   | { kind: 'prompt' };
 
 type Base = { uuid: string; ts: string | null; sidechain: boolean };
@@ -295,6 +298,7 @@ function bodyOf(d: JsonRecord, text: string, images: number, onlyResults: boolea
     return { kind: 'bash-input', ...b, then: b.rest ? bodyOf(d, b.rest, images, false) : null, context };
   }
   if (text.startsWith('<bash-stdout>')) return { kind: 'bash-output', out: parseBashOutput(text) };
+  if (d.turnOrigin === 'scheduled' && text.trim()) return { kind: 'scheduled' };
   if (d.isMeta && !text.startsWith(REPORT_PREFIX)) return { kind: 'meta' };
   if (text.startsWith('<task-notification>')) return { kind: 'notification' };
   if (text.startsWith(REPORT_PREFIX) || text.startsWith('<agent-message')) return { kind: 'report', ...reportOf(text) };

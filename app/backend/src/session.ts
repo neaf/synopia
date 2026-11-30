@@ -11,7 +11,7 @@
 import { randomUUID } from 'node:crypto';
 import type { SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import { SessionProcess, imageError, imagesIn, pluginErrorsOf, userContent } from './sdk.ts';
-import type { Content, Image, InterruptResult, McpControl, MenuSource, Plugin, PluginError, Returned, Sdk, StartOptions } from './sdk.ts';
+import type { Content, Cron, Image, InterruptResult, McpControl, MenuSource, Plugin, PluginError, Returned, Sdk, StartOptions } from './sdk.ts';
 import type { Append } from './bundle.ts';
 import type { McpSdkServerConfigWithInstance } from '@anthropic-ai/claude-agent-sdk';
 import { cardOf } from './agent-tools.ts';
@@ -190,6 +190,7 @@ export class Session {
   private bangs: ShownBang[] = []; // the runs the panel lists (the last BANGS_KEPT), the shown one last while it is there
   private bangBy: By = null; // the page that ran it
   private forkNext = false; // the next process forks it into `cwd` (continueIn)
+  private crons: Cron[] = []; // the process's scheduled tasks (setCrons)
 
   constructor(id: string, cwd: string, placeholder: boolean, init: StatusEntry | null, d: SessionDeps) {
     this.id = id;
@@ -219,7 +220,7 @@ export class Session {
   open(): void {
     const { transcripts, publisher, store } = this.d;
     transcripts.open(this.id, { cwd: this.cwd });
-    publisher.attach(this.id, { outbox: () => this.shownOutbox(), bang: () => this.shownBang, bangs: () => this.bangList(), bangOutput: (id) => this.bangOutput(id), landed: (items) => this.landedItems(items) });
+    publisher.attach(this.id, { outbox: () => this.shownOutbox(), bang: () => this.shownBang, bangs: () => this.bangList(), bangOutput: (id) => this.bangOutput(id), landed: (items) => this.landedItems(items), crons: () => this.crons });
     this.terminal = this.placeholder ? null : this.d.terminals?.holder(this.id) ?? null;
     if (this.terminal) {
       this.state = 'yielded';
@@ -571,6 +572,7 @@ export class Session {
         this.onMessage(m as Msg);
       },
       onPush: (uuid) => this.status.pushed(uuid),
+      onCrons: (crons) => { if (this.proc === proc) this.setCrons(crons); },
       // a message the session couldn't take: logged, and the process reads on
       onError: (where, e, m) => this.d.log('session.messageFailed', { sid: this.id, where, type: (m as Msg | undefined)?.type ?? null, error: String((e as Error)?.name ?? 'error') }),
       onExit: (error, ended) => this.onExit(proc, error, ended),
@@ -623,6 +625,7 @@ export class Session {
     this.ownEnd = this.d.now();
     this.clearIdle();
     this.clearStream();
+    this.setCrons([]); // they fire only while a process runs (a resume brings CronCreate's back; its next Stop lists them)
     const failed = !ended;
     this.d.log('session.exit', { sid: this.id, ended, error: Boolean(error) });
     this.ended(failed);
@@ -648,7 +651,9 @@ export class Session {
     const { transcripts, publisher, log } = this.d;
     if (m.type === 'system' && m.subtype === 'init') {
       if (typeof m.session_id === 'string' && m.session_id && m.session_id !== this.id) this.d.rekey(this, m.session_id, this.placeholder ? 'init' : 'moved');
-      if (!this.contextOnly) this.status.turnStarted(); // a process started only for bash mode's context runs no turn
+      // a process started only for bash mode's context runs no turn, unless a scheduled task fired (its turn has no
+      // message of ours: docs/Agent SDK.md, "Scheduled tasks")
+      if (!this.contextOnly || this.crons.length) this.status.turnStarted();
     } else if (m.type === 'system' && m.subtype === 'session_state_changed') {
       this.status.stateChanged(String(m.state));
     } else if (m.type === 'system' && m.subtype === 'status' && typeof m.permissionMode === 'string') {
@@ -722,13 +727,30 @@ export class Session {
     else this.armIdle();
   }
 
-  // A process ends after the idle time with no turn, card, subagent or background work running.
+  // The process's scheduled tasks (the Stop hook's list, sdk.ts cronsOf), the one owner: shown as still lines
+  // in the panel and the sidebar (R7.1), and while any is scheduled the idle end waits, as a task fires only
+  // while its process runs (2026-11-30, docs/Agent SDK.md "Scheduled tasks").
+  private setCrons(crons: Cron[]): void {
+    const same = crons.length === this.crons.length && crons.every((c, i) => JSON.stringify(c) === JSON.stringify(this.crons[i]));
+    if (same) return;
+    this.crons = crons;
+    this.d.log('session.crons', { sid: this.id, n: crons.length });
+    this.d.publisher.changed(this.id);
+    if (!this.idleTimer && !crons.length && this.proc && !this.status.working && this.status.status !== 'waiting') this.armIdle();
+    else if (crons.length) this.clearIdle();
+  }
+
+  get scheduled(): Cron[] {
+    return this.crons;
+  }
+
+  // A process ends after the idle time with no turn, card, subagent, background work or scheduled task.
   private armIdle(): void {
     this.clearIdle();
-    if (!this.proc) return;
+    if (!this.proc || this.crons.length) return;
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
-      if (!this.proc || this.state !== 'running' || this.status.working) return;
+      if (!this.proc || this.state !== 'running' || this.status.working || this.crons.length) return;
       if (this.d.transcripts.facts(this.id)?.working) { this.armIdle(); return; }
       this.d.log('session.idleEnd', { sid: this.id });
       this.state = 'ending';

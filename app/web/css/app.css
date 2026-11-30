@@ -640,9 +640,15 @@ body:not(.is-dragging) .g-empty { display: none; }
 .rv:hover:not(:has(.rv-done:hover)) { background: #DDF4FF; }
 
 /* the kinds' colours (their words and tags; the marks use the --mk-* set) */
-:root { --k-sub: #1A7F37; --k-fork: #8250DF; --k-shell: #0B7A82; --k-mon: #0E6BA8; }
+:root { --k-sub: #1A7F37; --k-fork: #8250DF; --k-shell: #0B7A82; --k-mon: #0E6BA8; --k-cron: #57606A; }
 .kw { font-weight: 700; color: var(--kc); }
-.kc-sub { --kc: var(--k-sub); } .kc-fork { --kc: var(--k-fork); } .kc-shell { --kc: var(--k-shell); } .kc-mon { --kc: var(--k-mon); }
+.kc-sub { --kc: var(--k-sub); } .kc-fork { --kc: var(--k-fork); } .kc-shell { --kc: var(--k-shell); } .kc-mon { --kc: var(--k-mon); } .kc-cron { --kc: var(--k-cron); }
+/* a scheduled task (2026-11-30): a still line with nothing to open, so no hover; its prompt in the quiet weight */
+.card.sched { cursor: default; }
+.card.sched:hover { background: none; }
+.card.sched .n { font-weight: 500; color: var(--ink-2); }
+/* a fired task's prompt in the log: the task's line, its clock in the gutter, not your band */
+.ln.sched .md { color: var(--ink-2); }
 
 /* SVG kind marks */
 .ind svg.k { width: 1em; height: 1em; display: block; overflow: visible; }
@@ -721,7 +727,7 @@ body:not(.is-dragging) .g-empty { display: none; }
 
 /* ---------- dark sidebar; the open session is a light cut-out that runs into the canvas ---------- */
 .side { background: #22272E; color: #E6EDF3;
-  --guide: #545D68; --k-sub: #3FB950; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-fork: #BC8CFF; }
+  --guide: #545D68; --k-sub: #3FB950; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-fork: #BC8CFF; --k-cron: #ADBAC7; }
 .side-head, .side-foot { border-right-color: #22272E; }
 .side-foot { border-top-color: #373E47; color: #9198A1; }
 .side-foot .btn { background: #2D333B; border-color: #444C56; color: #E6EDF3; }
@@ -749,7 +755,7 @@ body:not(.is-dragging) .g-empty { display: none; }
 .side .row .r-side { border-color: var(--guide); background: #F6F8FA; }
 /* the open session: light like the canvas, normal light-theme text, kind colours back to the light set */
 .side .row[aria-current="true"] { background: var(--canvas); border-color: var(--canvas);
-  --k-sub: #1A7F37; --k-shell: #0B7A82; --k-mon: #0E6BA8; --k-fork: #8250DF; }
+  --k-sub: #1A7F37; --k-shell: #0B7A82; --k-mon: #0E6BA8; --k-fork: #8250DF; --k-cron: #57606A; }
 .side .row[aria-current="true"] .r-title { color: var(--ink); }
 .side .row[aria-current="true"] .r-now { color: var(--ink-2); }
 .side .row[aria-current="true"][data-state="red"] .r-state { color: var(--red); }

@@ -149,6 +149,7 @@ A turn opens with a prompt you typed (user record, slash command or `queued_comm
 
 - Symptom: "Worked for" missing on sessions Synopia drives, or shown only once your next prompt lands, above it; the transcript's turn stays open, so with no process of Synopia's the session reads Thinking for up to `QUIET_MS`.
 - Cause: the SDK-driven CLI writes no turn-end record unless a Stop hook ran (run TE-1). Before 2026-11-27 the scripted SDK wrote a `stop_hook_summary` at every turn's end, which hid it from the page checks.
+- Since 2026-11-30 Synopia's own processes have a Stop hook (docs/Agent SDK.md, "Scheduled tasks"), so their normal turn ends write a `stop_hook_summary` (run CR-1); interrupted turns and other apps' SDK sessions still write none, so the workaround stays.
 - Workaround: for Synopia's own process the SDK's `result` is the turn's end: `session.ts` passes it to `Transcripts.sdkResult` (the file read first), and `Transcript.sdkResult` closes the turn and gives your latest prompt of the turn its time, from the turn's start to the result, when Claude wrote in it. A main-thread `stop_hook_summary` does the same from its own time; a later `turn_duration` wins. A message the turn took in carries the whole turn's time; one taken in after the end begins the next turn. A reset or a restart rebuilds the transcript from the file without the results; the page then counts from your prompt to the turn's last item.
 - Code: `transcript.ts` `turnEnd`, `sdkResult`, `closeTurn`; `transcripts.ts` `sdkResult`; `session.ts` `onMessage`. Test: `transcript.test.ts` "turn end: an SDK-driven turn writes none …", "turn end: a message the turn took in …", "turn end: with a Stop hook …", "worked for: an SDK-driven turn ends with stop_hook_summary only …"; `scripted-sdk.test.ts` "a turn a `!` command woke writes no turn end …"; page check `bang.mjs` "the turn ends with "Worked for" after Claude's reply".
 
@@ -165,6 +166,20 @@ A turn opens with a prompt you typed (user record, slash command or `queued_comm
 - Cause: when the process that answers permission requests goes away mid-request (Synopia quit while a card waited), the CLI writes an error `tool_result` for the tool and then nothing: no turn end, no interrupt marker. The user record carries, beside the usual fields, `toolDenialUnanswered` (a string, `stream-closed` seen), `toolDenialKind` (`permission-rule` seen), `permissionDecision` (`{decision: 'reject', source, reasonType, ruleSource, reasonCode}`) and a string `toolUseResult`; the result's text starts with `Tool permission request failed: AbortError`. Other denials have `toolDenialKind` (`user-rejected`, `automode-blocked`, `cancelled`, `permission-rule`) without `toolDenialUnanswered`. Shape-only scan 2026-11-27: 1 such record among the denials.
 - Workaround: an error result with a non-empty `toolDenialUnanswered`, or whose text starts with `Tool permission request failed:`, closes the turn like an interrupt marker; an assistant record after it opens it again.
 - Code: `claude-jsonl.ts` `unansweredOf` (`UserRecord.unanswered`); `transcript.ts` `user`. Test: `claude-jsonl.test.ts` "a permission request nobody answered …", `transcript.test.ts` "turn: a permission request nobody answered …".
+
+## A scheduled task's turn
+
+When a scheduled task fires (CronCreate, ScheduleWakeup, `/loop`; docs/Agent SDK.md, "Scheduled tasks"), its prompt starts a turn that nobody typed. Live run CR-1 (2026-11-30, SDK 0.3.330, CLI 2.1.330, `app/backend/perf/crons.mjs`, shapes only), 3 of 3 fires:
+
+- A `queue-operation` enqueue whose `content` is the prompt, then one `user` record: string content, the task's prompt as scheduled; `isMeta: true`, `promptSource: 'system'`, `turnOrigin: 'scheduled'`, `wakeupSource`, `queueSkipAttachments`, `queueSkipSlashCommands`, `promptId`, `permissionMode`, `turnPosition`. Your own prompts in the same session had `promptSource: 'sdk'`, `turnOrigin: 'sdk'` and no `isMeta`.
+- The CronCreate `tool_result` record's `toolUseResult` has `durable, humanSchedule, id, maxAgeMs, nextFireAt, recurring`. Synopia doesn't read it: the Stop hook's list is the source.
+
+### Quirk: the fired prompt is an isMeta record
+
+- Symptom: a fired task's turn showed Claude's reply with no prompt above it, as if Claude spoke unasked.
+- Cause: the CLI writes the fired prompt as an `isMeta` user record, and Synopia skips `isMeta` records but a subagent's report.
+- Workaround: `turnOrigin: 'scheduled'` with a text comes first: its own body (`scheduled`) and its own item (`k: 'sched'`), which opens the turn as your prompt does (its "Worked for" counts from it) and shows as the task's line, not your band. Any other `isMeta` record is still skipped.
+- Code: `claude-jsonl.ts` `bodyOf`; `transcript.ts` `user`; the page's `transcript.js` `itemsHTML`. Test: `transcript.test.ts` "turn: a scheduled task's fired prompt is its own item …"; page check `schedule`.
 
 ## Retried requests
 

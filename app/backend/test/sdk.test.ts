@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  CANCEL_QUEUED, STATE_FLAG, SessionProcess, buildOptions, imageError, mcpProbe, menuOf, oneShot, planApproval, pluginErrorsOf, probeMenu, readMenu,
+  CANCEL_QUEUED, STATE_FLAG, SessionProcess, buildOptions, cronsOf, imageError, mcpProbe, menuOf, oneShot, planApproval, pluginErrorsOf, probeMenu, readMenu,
   toCommands, userContent, writerOptions,
 } from '../src/sdk.ts';
 import type { ModelInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
@@ -13,6 +13,23 @@ const tick = () => new Promise((r) => setTimeout(r, 5));
 const noAsk = async () => ({ behavior: 'deny' as const, message: 'no' });
 
 // ---------- start options and the process ----------
+
+test('sdk: scheduled tasks come from the Stop hook\'s session_crons, whole, at each main turn\'s end (2026-11-30)', async () => {
+  // the shape perf/crons.mjs saw (docs/Agent SDK.md, "Scheduled tasks"); invented values
+  const task = { id: 'a1b2c3d4', schedule: '0 9,14 * * 1-5', recurring: true, prompt: 'Look at the overnight build.' };
+  assert.deepEqual(cronsOf({ hook_event_name: 'Stop', session_crons: [task, { id: 'e5f6a7b8', schedule: '5 15 30 11 *', recurring: false, prompt: 'Push the branch.' }] }),
+    [task, { id: 'e5f6a7b8', schedule: '5 15 30 11 *', recurring: false, prompt: 'Push the branch.' }]);
+  assert.deepEqual(cronsOf({ session_crons: [] }), [], 'none scheduled: an empty list');
+  assert.equal(cronsOf({ hook_event_name: 'Stop' }), null, 'an older CLI without the field changes nothing');
+  assert.deepEqual(cronsOf({ session_crons: [{ id: 1 }, null, { id: 'x', schedule: '* * * * *' }] }), [{ id: 'x', schedule: '* * * * *', recurring: true, prompt: '' }]);
+  assert.equal(buildOptions({ cwd: '/tmp/x' }, noAsk, () => {}).hooks, undefined, 'no hook without a listener');
+  const got: unknown[] = [];
+  const opts = buildOptions({ cwd: '/tmp/x' }, noAsk, () => {}, (c) => got.push(c));
+  const run = (input: object) => Promise.all(opts.hooks!.Stop!.flatMap((m) => m.hooks.map((h) => h(input as never, undefined, { signal: new AbortController().signal }))));
+  assert.deepEqual(await run({ hook_event_name: 'Stop', session_crons: [task] }), [{}], 'the hook lets the turn end as it would');
+  await run({ hook_event_name: 'Stop', agent_id: 'a0', session_crons: [] });
+  assert.deepEqual(got, [[task]], 'a subagent\'s Stop is not the session\'s');
+});
 
 test('sdk: start options leave permissionMode to your settings, add the state flag on top of the environment', () => {
   const o = buildOptions({ cwd: '/w' }, noAsk, () => {});

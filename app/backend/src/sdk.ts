@@ -91,8 +91,25 @@ function pluginOptions(p: Plugin): Pick<Options, 'plugins' | 'disallowedTools'> 
   };
 }
 
+// A scheduled task of the session's process (CronCreate, ScheduleWakeup, /loop), as the Stop hook lists it
+// (sdk.d.ts SessionCronSummary): its id, its five-field cron expression in local time, whether it fires again,
+// and its prompt (the CLI caps it at 1000 characters).
+export type Cron = { id: string; schedule: string; recurring: boolean; prompt: string };
+
+// docs/Agent SDK.md, "Scheduled tasks": the documented `session_crons` of the Stop hook's input, the whole
+// list each time a main turn ends (an empty array when none is scheduled). Entries of another shape are
+// dropped; no list at all (an older CLI) is null, which changes nothing.
+export function cronsOf(input: unknown): Cron[] | null {
+  const list = (input as { session_crons?: unknown } | null)?.session_crons;
+  if (!Array.isArray(list)) return null;
+  return list.flatMap((c: Record<string, unknown>) => c && typeof c.id === 'string' && typeof c.schedule === 'string'
+    ? [{ id: c.id, schedule: c.schedule, recurring: c.recurring !== false, prompt: typeof c.prompt === 'string' ? c.prompt : '' }] : []);
+}
+
 export type ProcessEvents = {
   onMessage: (m: SDKMessage) => void;
+  // The process's scheduled tasks, whole, at the end of each main turn (the Stop hook, cronsOf).
+  onCrons?: (crons: Cron[]) => void;
   // The message stream ended: `error` is null for a clean end. `ended` says whether end() or close() asked for it.
   onExit: (error: Error | null, ended: boolean) => void;
   // Parks the request until its card is answered or its signal aborts (cards.ts). Never null.
@@ -151,8 +168,10 @@ export function userMessage(content: Content, uuid: string): SDKUserMessage {
 // the state flag goes on top of the inherited one. bashEditDiffEnabled: without it an SDK-driven
 // CLI writes no `bashEditDiff` (docs/Claude Code transcripts.md). The append needs Claude Code's
 // preset (an omitted systemPrompt is a minimal one) and `snapshot: false`, or a session first
-// started without it never gets it (docs/Agent SDK.md, "Live run PL-2", e).
-export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (data: string) => void): Options {
+// started without it never gets it (docs/Agent SDK.md, "Live run PL-2", e). `onCrons`: a Stop hook that
+// reads the scheduled tasks at each main turn's end and lets the turn end as it would (docs/Agent SDK.md,
+// "Scheduled tasks"); with it the CLI writes a `stop_hook_summary` record at each turn's end.
+export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (data: string) => void, onCrons?: (crons: Cron[]) => void): Options {
   const opts: Options = {
     cwd: o.cwd,
     canUseTool,
@@ -162,6 +181,13 @@ export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (d
     env: { ...process.env, [STATE_FLAG]: '1' },
     stderr,
   };
+  if (onCrons) {
+    opts.hooks = { Stop: [{ hooks: [async (input) => {
+      const crons = (input as { agent_id?: unknown }).agent_id ? null : cronsOf(input);
+      if (crons) onCrons(crons);
+      return {};
+    }] }] };
+  }
   if (o.plugin) {
     const p = pluginOptions(o.plugin);
     opts.plugins = p.plugins;
@@ -194,7 +220,13 @@ export class SessionProcess {
 
   constructor(start: StartOptions, events: ProcessEvents, queryFn: QueryFn = realSdk.query) {
     this.events = events;
-    const options = buildOptions(start, (name, input, o) => this.events.canUseTool(name, input, o), (d) => this.keepStderr(d));
+    const options = buildOptions(start, (name, input, o) => this.events.canUseTool(name, input, o), (d) => this.keepStderr(d), (c) => {
+      try {
+        this.events.onCrons?.(c);
+      } catch (e) {
+        this.events.onError?.('message', e);
+      }
+    });
     this.q = queryFn({ prompt: this.input, options });
     void this.read();
   }

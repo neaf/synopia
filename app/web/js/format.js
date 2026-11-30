@@ -58,6 +58,56 @@ export function markTime(ts, now = Date.now()) {
   if (d.toDateString() === n.toDateString()) return time;
   return `${d.getDate()} ${d.toLocaleDateString([], { month: "short" })}${d.getFullYear() !== n.getFullYear() ? ` ${d.getFullYear()}` : ""}, ${time}`;
 }
+/* ---------- schedules ---------- */
+/* A scheduled task's cron expression in words, for its line in the panel (R7.1, 2026-11-30): "0 9,14 * * 1-5" reads
+   "weekdays at 9:00 and 14:00", "*\/10 * * * *" "every 10 minutes", a one-shot's "5 15 30 11 *" "once on 30 Nov at
+   15:05". The CLI's own five fields, local time (docs/Agent SDK.md, "Scheduled tasks"); a shape it doesn't word stays
+   the expression. Times follow the clock setting, as hhmm. */
+const DAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays", "Sundays"];
+const and = xs => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
+/* a field's values, or null for a shape other than numbers, ranges and lists */
+function values(f, lo, hi) {
+  const out = [];
+  for (const part of f.split(",")) {
+    const m = /^(\d+)(?:-(\d+))?$/.exec(part); if (!m) return null;
+    const a = +m[1], b = m[2] === undefined ? a : +m[2];
+    if (a < lo || b > hi || a > b) return null;
+    for (let v = a; v <= b; v++) out.push(v);
+  }
+  return [...new Set(out)];
+}
+const clock = (h, m) => new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "numeric", minute: "2-digit", ...hourOpts() }).replace(/^0(?=\d)/, ""); // "9:00", not "09:00"
+export function cronWords(expr, recurring = true) {
+  const raw = String(expr ?? "").trim(), f = raw.split(/\s+/);
+  if (f.length !== 5) return raw;
+  const [mi, ho, dom, mon, dow] = f, anyDay = dom === "*" && mon === "*" && dow === "*";
+  if (anyDay && ho === "*") {
+    if (mi === "*") return "every minute";
+    const st = /^\*\/(\d+)$/.exec(mi); if (st) return +st[1] === 1 ? "every minute" : `every ${+st[1]} minutes`;
+    const ms = values(mi, 0, 59); if (ms && ms.length === 1) return `every hour at :${String(ms[0]).padStart(2, "0")}`;
+    return raw;
+  }
+  const ms = values(mi, 0, 59), hs = values(ho, 0, 23);
+  if (anyDay && ms && ms.length === 1) { const st = /^\*\/(\d+)$/.exec(ho); if (st) return `every ${+st[1]} hours at :${String(ms[0]).padStart(2, "0")}`; }
+  if (!ms || !hs || ms.length * hs.length > 4) return raw;
+  const at = "at " + and(hs.flatMap(h => ms.map(m => clock(h, m))));
+  let days = null;
+  if (!recurring && dom === "*" && mon === "*" && dow === "*") return `once ${at}`;
+  if (dom === "*" && mon === "*") {
+    const ds = dow === "*" ? null : values(dow, 0, 7)?.map(d => d % 7);
+    const set = ds && [...new Set(ds)].sort((a, b) => a - b).join(",");
+    days = dow === "*" ? "every day" : !set ? null : set === "1,2,3,4,5" ? "weekdays" : set === "0,6" ? "weekends" : set === "0,1,2,3,4,5,6" ? "every day" : and([...new Set(ds)].map(d => DAYS[d]));
+  } else if (dow === "*") {
+    const dd = values(dom, 1, 31), mm = mon === "*" ? null : values(mon, 1, 12);
+    if (dd && dd.length === 1 && mon === "*") days = `on day ${dd[0]} of each month`;
+    else if (dd && dd.length === 1 && mm && mm.length === 1) {
+      const date = `${dd[0]} ${new Date(2000, mm[0] - 1, 1).toLocaleDateString([], { month: "short" })}`; // as markTime's
+      days = recurring ? `every year on ${date}` : `once on ${date}`;
+    }
+  }
+  return days ? `${days} ${at}` : raw;
+}
+
 /* the attribute a row's mark carries its time in (mark-time.js shows it); a time in ms becomes ISO */
 export const markAt = ts => ts === null || ts === undefined || ts === "" ? "" : ` data-at="${esc(typeof ts === "number" ? new Date(ts).toISOString() : ts)}"`;
 

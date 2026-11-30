@@ -18,7 +18,7 @@ import { displayPath } from './paths.ts';
 import { resolveModel } from './session.ts';
 import type { BangMeta, ModelChoice, QueuedMessage, ShownBang } from './session.ts';
 import type { PendingRequest } from './cards.ts';
-import type { Returned } from './sdk.ts';
+import type { Cron, Returned } from './sdk.ts';
 import { VERSION } from '../../web/js/protocol.js';
 import { outputTail, outputBefore, outputSize, readOutput, eventTail, eventsFrom, eventsBefore } from './task-output.ts';
 import type { OutputPart } from './task-output.ts';
@@ -34,6 +34,7 @@ export type SessionMeta = {
   state: SessionState; model: unknown; effort: unknown;
   ask: PendingAsk | null; outbox: QueuedMessage[]; bang: ShownBang | null; bangs: BangMeta[];
   gone: boolean; // its folder was checked and isn't there (R3.11)
+  crons: Cron[]; // its process's scheduled tasks (session.ts setCrons, R7.1, 2026-11-30)
 };
 
 // What a session shows that it owns itself (session.ts): its queued messages and its `!` run, and
@@ -44,6 +45,7 @@ export type Shown = {
   bangs(): BangMeta[]; // its `!` runs for the background panel
   bangOutput(id: string): { cmd: string; out: string; err: string; running: boolean } | null; // one run's, for its shell view
   landed(items: Item[]): void;
+  crons?(): Cron[]; // its process's scheduled tasks
 };
 
 export type PublisherOptions = {
@@ -724,6 +726,7 @@ export class Publisher {
       bang: p.shown?.bang() ?? null,
       bangs: p.shown?.bangs() ?? [],
       gone: p.gone,
+      crons: p.shown?.crons?.() ?? [],
     };
   }
 
