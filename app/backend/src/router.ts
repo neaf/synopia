@@ -23,6 +23,7 @@ import { patchUi } from './ui-state.ts';
 import { displayPath } from './paths.ts';
 import type { Mcp, Action as McpAction, McpTarget } from './mcp.ts';
 import type { Creds } from './creds.ts';
+import type { Detached } from './detached.ts';
 import type { Terms } from './terms.ts';
 import type { Log } from './log.ts';
 import { nullLog } from './log.ts';
@@ -44,6 +45,7 @@ export type RouterOptions = {
   mcp?: Mcp; // /mcp (R5.15)
   creds?: Creds; // the credential refresh of a session's folder (2026-11-26)
   terms?: Terms; // the terminals of the runs Synopia holds a pty for (2026-11-27)
+  detached?: Detached; // the processes Claude left running past its Bash calls (2026-11-30)
   store: Store;
   marks: ReviewedMarks;
   bat: Promise<Bat>;
@@ -226,6 +228,7 @@ export class Router {
       // your `!` command; Claude's background shell or monitor (Esc, Esc in its shell view, R9.4)
       bangStop: (_client, m) => this.act(m.sid, (s) => s.stopBang(m.bg as string)),
       stopTask: (_client, m) => this.act(m.sid, (s) => s.stopTask(m.bg as string)),
+      detachedStop: (_client, m) => this.act(m.sid, (s) => this.o.detached?.stopRun(s.id, m.bg as string) ?? { ok: false, error: 'That process isn\'t running any more.' }),
       answer: (_client, m) => this.act(m.sid, (s) => s.answer(m.requestId as string, (m.answer ?? {}) as CardAnswer)),
       interrupt: (client, m) => this.act(m.sid, (s) => s.interrupt(client)),
       background: (_client, m) => this.act(m.sid, (s) => s.background()), // b, b (R9): an error only when nothing moved

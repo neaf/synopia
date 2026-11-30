@@ -195,6 +195,9 @@ test('sessions: the open list is stored, and the session resumes on the first me
   const ph = a.sessions.newSession();
   a.sessions.newSession(); // never sent to: not stored
   a.sessions.get(ph)!.send('hi');
+  const first = a.q.calls[0].options;
+  assert.match(String(first.sessionId), /^[0-9a-f-]{36}$/, 'a new session\'s id is chosen up front');
+  assert.equal((first.env as Record<string, string>).SYNOPIA_SESSION, first.sessionId, 'and is its mark (detached.ts)');
   emit(a.q.calls[0], init(REAL));
   emit(a.q.calls[0], RESULT);
   await tick();
@@ -214,6 +217,8 @@ test('sessions: the open list is stored, and the session resumes on the first me
   await tick();
   assert.equal(b.q.calls.length, 1);
   assert.equal(b.q.calls[0].options.resume, REAL);
+  assert.equal((b.q.calls[0].options.env as Record<string, string>).SYNOPIA_SESSION, REAL, 'a resume carries its id as the mark (detached.ts)');
+  assert.equal(b.q.calls[0].options.sessionId, undefined);
   assert.equal(b.q.calls[0].options.model, 'sonnet', 'the stored model wins');
   emit(b.q.calls[0], init(REAL));
   await tick();

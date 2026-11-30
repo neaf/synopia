@@ -31,5 +31,6 @@
   "bang": null,
   "bangs": [],
   "gone": false,
-  "crons": []
+  "crons": [],
+  "detached": []
 }

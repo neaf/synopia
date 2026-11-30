@@ -39,6 +39,7 @@
       "bangs": [],
       "gone": false,
       "crons": [],
+      "detached": [],
       "agents": [],
       "background": [],
       "stream": null,
@@ -75,6 +76,7 @@
       "bangs": [],
       "gone": false,
       "crons": [],
+      "detached": [],
       "agents": [],
       "background": [],
       "stream": null,
@@ -111,6 +113,7 @@
       "bangs": [],
       "gone": false,
       "crons": [],
+      "detached": [],
       "agents": [],
       "background": [
         {
@@ -187,6 +190,7 @@
       "bangs": [],
       "gone": false,
       "crons": [],
+      "detached": [],
       "agents": [
         {
           "id": "aaaa0001",
@@ -326,6 +330,7 @@
       "bangs": [],
       "gone": false,
       "crons": [],
+      "detached": [],
       "agents": [],
       "background": [],
       "stream": null,

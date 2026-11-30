@@ -19,6 +19,7 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import type { ZodRawShape } from 'zod';
 import { createRequire } from 'node:module';
+import { MARK } from './detached.ts';
 import { MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES, IMAGE_TYPES } from '../../web/js/protocol.js';
 
 // The part of the SDK's Query that Synopia uses. `interrupt` takes `{cancelQueued}`, which the
@@ -72,6 +73,12 @@ export type StartOptions = {
   // appended to Claude Code's prompt. Neither without a bundle.
   plugin?: Plugin;
   append?: string;
+  // The session's id before the CLI says it (2026-11-30): a new session's or a fork's, as Options.sessionId,
+  // so the mark below names the id the session will have.
+  sessionId?: string;
+  // The session id every process of the session carries as SYNOPIA_SESSION (detached.ts MARK), inherited
+  // by what Claude starts, so a detached job is found again.
+  mark?: string;
 };
 
 // A plugin as a process loads it: its folder, its name, and the skill and agent names whose bare
@@ -165,7 +172,7 @@ export function userMessage(content: Content, uuid: string): SDKUserMessage {
 
 // The start options (docs/Agent SDK.md, "Options Synopia passes"): permissionMode unset so your own
 // setting applies, except plan; settingSources at its default; `env` replaces the environment, so
-// the state flag goes on top of the inherited one. bashEditDiffEnabled: without it an SDK-driven
+// the state flag (and the session's mark, detached.ts) goes on top of the inherited one. bashEditDiffEnabled: without it an SDK-driven
 // CLI writes no `bashEditDiff` (docs/Claude Code transcripts.md). The append needs Claude Code's
 // preset (an omitted systemPrompt is a minimal one) and `snapshot: false`, or a session first
 // started without it never gets it (docs/Agent SDK.md, "Live run PL-2", e). `onCrons`: a Stop hook that
@@ -178,9 +185,10 @@ export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (d
     includePartialMessages: true,
     perTaskStopAffordance: true,
     settings: { bashEditDiffEnabled: true },
-    env: { ...process.env, [STATE_FLAG]: '1' },
+    env: { ...process.env, [STATE_FLAG]: '1', ...(o.mark ? { [MARK]: o.mark } : {}) },
     stderr,
   };
+  if (o.sessionId && (!o.resume || o.fork)) opts.sessionId = o.sessionId;
   if (onCrons) {
     opts.hooks = { Stop: [{ hooks: [async (input) => {
       const crons = (input as { agent_id?: unknown }).agent_id ? null : cronsOf(input);

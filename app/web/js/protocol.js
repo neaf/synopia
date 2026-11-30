@@ -69,6 +69,8 @@ export const PAGE = {
   /* stop your `!` command, or Claude's background shell or monitor (stopTask, Esc, Esc in its shell view, R9.4), by its id */
   bangStop: { id: "str?", sid: "str", bg: "str" },
   stopTask: { id: "str?", sid: "str", bg: "str" },
+  /* stop a detached process (detached.ts, x, x in its view, 2026-11-30): SIGTERM, SIGKILL after 3 s; bg: its run id */
+  detachedStop: { id: "str?", sid: "str", bg: "str" },
   credsCancel: { id: "str?", sid: "str" },
   /* the rules card (assess.ts, FR-HAR-06): act "decide", a conflict's key, choice synopia, mine or merged (text: the merged wording) */
   harness: { id: "str?", act: "str", key: "str", choice: "str", text: "str?" },
@@ -82,7 +84,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 
 /* the page's frames that are actions: the router acks each one that has an id */
-export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask", "harness"]);
+export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask", "detachedStop", "harness"]);
 
 /* backend to page */
 export const SERVER = {
@@ -95,6 +97,9 @@ export const SERVER = {
     agents: "arr?", background: "arr?", stream: "str?", layout: "obj?", gone: "bool?",
     /* its process's scheduled tasks (R7.1, 2026-11-30): [{id, schedule, recurring, prompt}] */
     crons: "arr?",
+    /* the processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30):
+       [{id, pid, cmd, at, end, stopped, out, path}] */
+    detached: "arr?",
   },
   /* a session started another (Synopia's start_session tool, R3.15): a page viewing `from` shows `sid` */
   started: { sid: "str", from: "str" },

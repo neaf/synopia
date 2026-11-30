@@ -8,6 +8,7 @@ import {
 } from '../src/sdk.ts';
 import type { ModelInfo, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import { emit, fakeQuery, result } from './support/fake-query.ts';
+import { MARK } from '../src/detached.ts';
 
 const tick = () => new Promise((r) => setTimeout(r, 5));
 const noAsk = async () => ({ behavior: 'deny' as const, message: 'no' });
@@ -43,6 +44,19 @@ test('sdk: start options leave permissionMode to your settings, add the state fl
   const p = buildOptions({ cwd: '/w', resume: 'r', model: 'haiku', effort: 'bogus', plan: true, allowedTools: ['Bash(ls)'] }, noAsk, () => {});
   assert.deepEqual([p.resume, p.model, p.effort, p.permissionMode, p.allowedTools], ['r', 'haiku', undefined, 'plan', ['Bash(ls)']]);
   assert.equal(buildOptions({ cwd: '/w', effort: 'high' }, noAsk, () => {}).effort, 'high');
+});
+
+test('sdk: every process carries the session\'s mark; a new session or a fork gets its id up front', () => {
+  const id = '0d0d0d0d-1111-4222-8333-444444444444';
+  const fresh = buildOptions({ cwd: '/w', sessionId: id, mark: id }, noAsk, () => {});
+  assert.equal((fresh.env as Record<string, string>)[MARK], id);
+  assert.equal(fresh.sessionId, id);
+  const resumed = buildOptions({ cwd: '/w', resume: id, mark: id, sessionId: 'ignored' }, noAsk, () => {});
+  assert.equal(resumed.sessionId, undefined, 'not with a plain resume (the SDK refuses it)');
+  assert.equal((resumed.env as Record<string, string>)[MARK], id);
+  const fork = buildOptions({ cwd: '/w', resume: 'old', fork: true, sessionId: id, mark: id }, noAsk, () => {});
+  assert.deepEqual([fork.forkSession, fork.sessionId], [true, id]);
+  assert.equal((buildOptions({ cwd: '/w' }, noAsk, () => {}).env as Record<string, string>)[MARK], process.env[MARK]);
 });
 
 test('sdk: interrupt passes cancelQueued only with the capability, and maps the receipt to our texts', async () => {

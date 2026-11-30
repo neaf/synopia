@@ -13,7 +13,8 @@ What the CLI writes to disk is in [Claude Code transcripts](Claude%20Code%20tran
 | `includePartialMessages` | true | the stream preview |
 | `perTaskStopAffordance` | true | an interrupt spares background tasks |
 | `settings` | `{bashEditDiffEnabled: true}` | shell edits in the transcript |
-| `env` | `{...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1'}` | state events; `env` replaces |
+| `env` | `{...process.env, CLAUDE_CODE_EMIT_SESSION_STATE_EVENTS: '1', SYNOPIA_SESSION: <session id>}` | state events; `env` replaces; the mark (2026-11-30): what Claude starts inherits it, so a job it detaches is found again (`detached.ts`, docs/macOS.md "Processes by an environment variable") |
+| `sessionId` | a fresh UUID for a new session or a fork, unset on a plain resume (2026-11-30) | the mark names the id the session will have; the typings: "Use a specific session ID … Cannot be used with `continue` or `resume` unless `forkSession` is also set". The scripted SDK takes it too |
 | `permissionMode` | unset, `plan` for a plan session | the user's `auto` applies |
 | `resume`, `model`, `effort`, `allowedTools` | per session | |
 | `mcpServers` | `{synopia: <a fresh in-process server>}` | Synopia's tools for agents (below) |

@@ -80,6 +80,94 @@ export function signalGroup(pid: number, sig: NodeJS.Signals): void {
   }
 }
 
+// ---------- processes by an environment variable (detached.ts, 2026-11-30) ----------
+
+export const LSOF = '/usr/sbin/lsof';
+const LIST_MAX = 64 * 1024 * 1024; // a listing with every environment is about 0.5 MB for 300 processes
+
+// One run of a listing tool: its stdout, '' when it exits 1 with nothing on stdout (nothing matched),
+// null on a timeout, a spawn error or any other exit.
+function listing(bin: string, args: string[], timeoutMs: number): Promise<string | null> {
+  return new Promise((done) => {
+    execFile(bin, args, { env: { LC_ALL: 'C', TZ: 'UTC' }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: LIST_MAX }, (err, stdout) => {
+      const out = String(stdout ?? '');
+      if (!err) return done(out);
+      const e = err as NodeJS.ErrnoException & { code?: number | string; killed?: boolean; signal?: string | null };
+      done(e.code === 1 && !e.killed && !e.signal && out.trim() === '' ? '' : null);
+    });
+  });
+}
+
+// A process of this user. `start`: `ps -o lstart=` as printed (C locale, UTC); `command`: its arguments
+// as `ps` shows them (a byte it can't print as `\ooo`); `env`: whether `ps -E` showed its environment
+// (it shows none for a shell, docs/macOS.md); `value`: what `NAME=` is set to in it, null when unset or hidden.
+export type Proc = { pid: number; ppid: number; start: string; command: string; env: boolean; value: string | null };
+export type ListOptions = { bin?: string; timeoutMs?: number; uid?: number };
+
+const ENV_LINE = /^\s*(\d+) (.*)$/;
+const PROC_LINE = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.*)$/;
+
+// Every process of this user, with what `name` is set to in its environment as it was at its exec: two `ps`
+// runs (docs/macOS.md, "Processes by an environment variable"). `ps -wwxE -U <uid> -o pid=,command=` prints
+// each process's arguments, then its environment, space-separated; `ps -wwx -U <uid> -o pid=,ppid=,lstart=,command=`
+// its parent, start and arguments alone, so the variable is looked for only in what follows them. A process
+// gone between the two runs has no environment. null when a run failed: unknown, ask again later.
+export async function procsWithEnv(name: string, o: ListOptions = {}): Promise<Proc[] | null> {
+  const bin = o.bin ?? PS, t = o.timeoutMs ?? PS_TIMEOUT_MS, uid = String(o.uid ?? process.getuid?.() ?? 0);
+  const env = await listing(bin, ['-wwxE', '-U', uid, '-o', 'pid=,command='], t);
+  if (env === null) return null;
+  const plain = await listing(bin, ['-wwx', '-U', uid, '-o', 'pid=,ppid=,lstart=,command='], t);
+  if (plain === null) return null;
+  const lines = new Map<number, string>();
+  for (const l of env.split('\n')) {
+    const m = ENV_LINE.exec(l);
+    if (m) lines.set(Number(m[1]), m[2]);
+  }
+  const out: Proc[] = [];
+  const re = new RegExp(`(?:^|\\s)${name.replace(/[^\w]/g, '')}=(\\S+)`);
+  for (const l of plain.split('\n')) {
+    const m = PROC_LINE.exec(l);
+    if (!m) continue;
+    const pid = Number(m[1]), command = m[4], full = lines.get(pid);
+    const rest = full !== undefined && full.startsWith(command) ? full.slice(command.length) : '';
+    out.push({ pid, ppid: Number(m[2]), start: m[3], command, env: rest.trim() !== '', value: re.exec(rest)?.[1] ?? null });
+  }
+  return out;
+}
+
+// A start as `ps -o lstart=` prints it under `TZ=UTC` ("Mon Nov 30 12:35:29 2026"), in ms; NaN when it isn't one.
+export function startMs(lstart: string): number {
+  const p = lstart.trim().split(/\s+/);
+  return p.length === 5 ? Date.parse(`${p[1]} ${p[2]} ${p[4]} ${p[3]} UTC`) : NaN;
+}
+
+// `ps` shows a byte it can't print as `\` and three octal digits (vis(3)): the text with them as the bytes.
+export function unvis(s: string): string {
+  return s.replace(/\\([0-3][0-7]{2})/g, (_, o: string) => String.fromCharCode(parseInt(o, 8)));
+}
+
+// Where a process's stdout goes (`lsof -p <pid> -a -d 1 -Ftn`): a file by its path, /dev/null, a pipe, a
+// terminal, another kind, or none open. null: unknown (no such process, lsof failed).
+export type Stdout = { kind: 'file' | 'null' | 'pipe' | 'tty' | 'other' | 'none'; path: string };
+export async function stdoutOf(pid: number, o: { bin?: string; timeoutMs?: number } = {}): Promise<Stdout | null> {
+  const out = await listing(o.bin ?? LSOF, ['-p', String(pid), '-a', '-d', '1', '-Ftn'], o.timeoutMs ?? PS_TIMEOUT_MS);
+  if (out === null || out === '') return null; // lsof exits 1 for no such process
+  return parseStdout(out);
+}
+
+// lsof's field output: `p<pid>`, then for the descriptor `f1`, `t<type>` (REG, CHR, PIPE, unix, …), `n<name>`.
+export function parseStdout(out: string): Stdout {
+  const f: Record<string, string> = {};
+  for (const l of out.split('\n')) if (l.length > 1 && 'ftn'.includes(l[0])) f[l[0]] = l.slice(1);
+  if (f.f !== '1') return { kind: 'none', path: '' };
+  const t = f.t ?? '', n = f.n ?? '';
+  if (t === 'REG') return { kind: 'file', path: n };
+  if (t === 'CHR' && n === '/dev/null') return { kind: 'null', path: n };
+  if (t === 'CHR' && n.startsWith('/dev/tty')) return { kind: 'tty', path: n };
+  if (t === 'PIPE' || t === 'FIFO') return { kind: 'pipe', path: '' };
+  return { kind: 'other', path: n };
+}
+
 // Whether `pid` is `ancestor` or below it, walking at most `depth` parents. null when a step failed.
 export async function descendsFrom(
   pid: number, ancestor: number, depth: number, parent: (pid: number) => Promise<number | null> = parentOf,

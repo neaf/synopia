@@ -25,6 +25,7 @@ import type { OutputPart } from './task-output.ts';
 import { FIND_READ } from './find.ts';
 import type { FindSource } from './find.ts';
 import type { Terms, TermPart } from './terms.ts';
+import type { DetachedMeta } from './detached.ts';
 
 export { WINDOW } from './transcripts.ts';
 export const RECHECK_MS = 60_000;
@@ -35,6 +36,7 @@ export type SessionMeta = {
   ask: PendingAsk | null; outbox: QueuedMessage[]; bang: ShownBang | null; bangs: BangMeta[];
   gone: boolean; // its folder was checked and isn't there (R3.11)
   crons: Cron[]; // its process's scheduled tasks (session.ts setCrons, R7.1, 2026-11-30)
+  detached: DetachedMeta[]; // the processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30)
 };
 
 // What a session shows that it owns itself (session.ts): its queued messages and its `!` run, and
@@ -73,6 +75,8 @@ export type PublisherOptions = {
   layout?: () => unknown;
   // The terminals of the runs Synopia holds a pty for (terms.ts): a page that shows one gets `term` frames.
   terms?: Terms;
+  // A session's detached processes (detached.ts); their views are terminals in `terms`.
+  detached?: (sid: string) => DetachedMeta[];
 };
 
 // What `hello` carries besides the sessions and their cards (main.ts gathers it).
@@ -361,6 +365,8 @@ export class Publisher {
       sub.term = true;
       return this.outRun(client, sub, async () => ({ t: 'term', sid, bg, ...termFields(term.snapshot()), reset: true }));
     }
+    // a detached process whose stdout isn't a file (detached.ts): its view says where it goes, nothing to send
+    if (bg.startsWith('detached:')) { sub.term = true; return Promise.resolve(); }
     if (this.pubs.get(sid)?.shown?.bangOutput(bg)) {
       sub.own = '';
       return this.outRun(client, sub, async () => this.ownFrame(sub));
@@ -507,6 +513,8 @@ export class Publisher {
     const cut = (v: unknown) => String(v ?? '').split('\n')[0].slice(0, 80);
     // the scheduled jobs, which count like background work for Waiting (R8.2, 2026-11-30)
     for (const c of p.shown?.crons?.() ?? []) out.push(`scheduled job “${cut(c.prompt)}”: ${c.recurring ? 'recurring' : 'once'}, cron ${cut(c.schedule)}`);
+    // the detached processes that still run (detached.ts, 2026-11-30)
+    for (const d of this.opts.detached?.(id) ?? []) if (d.end === null) out.push(`detached process “${cut(d.cmd)}”: running`);
     for (const r of p.pending) {
       const input = (r.input && typeof r.input === 'object' ? r.input : {}) as Record<string, unknown>;
       const qs = Array.isArray(input.questions) ? input.questions as { question?: unknown }[] : [];
@@ -731,6 +739,7 @@ export class Publisher {
       bangs: p.shown?.bangs() ?? [],
       gone: p.gone,
       crons: p.shown?.crons?.() ?? [],
+      detached: (this.opts.detached?.(p.id) ?? []).map((d) => (d.path ? { ...d, path: displayPath(d.path, this.home) } : d)),
     };
   }
 

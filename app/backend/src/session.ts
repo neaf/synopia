@@ -605,10 +605,15 @@ export class Session {
     const st = this.d.store.state;
     const facts = this.d.transcripts.facts(this.id);
     const m = resolveModel(this.choiceOf(), { model: facts?.model ?? null, effort: facts?.effort ?? null }, st.settings.model);
+    const fork = this.forkNext && !this.placeholder;
+    // a new session's or a fork's id, chosen here so its processes carry the id it will have (detached.ts)
+    const fresh = this.placeholder || fork ? randomUUID() : undefined;
     return {
       cwd: this.cwd,
       resume: this.placeholder ? undefined : this.id,
-      fork: this.forkNext && !this.placeholder,
+      fork,
+      sessionId: fresh,
+      mark: fresh ?? this.id,
       model: m.model && m.model !== 'default' ? m.model : undefined,
       effort: m.effort || undefined,
       plan: facts?.permissionMode === 'plan',

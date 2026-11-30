@@ -212,10 +212,10 @@ const AGAIN = { interrupt: "Escape", stop: "x", background: "b", close: "x", now
    running: it stops in its shell view (2026-11-26) */
 const canInterrupt = s => Boolean(s) && s.state.driven && !termPid(s) && (s.state.light === "green" || s.state.light === "red" && s.state.status === "waiting");
 /* the run whose shell view is shown and that x, x stops there (R9.6, 2026-11-27: x closes what you look at; in
-   the main view the session): your `!` command, the refresh, or Claude's background shell or monitor in a session
-   Synopia drives. Esc in a terminal goes to the program, and Ctrl-C in insert mode interrupts it (bg-view.js).
+   the main view the session): your `!` command, the refresh, a detached process (SIGTERM, then SIGKILL, 2026-11-30),
+   or Claude's background shell or monitor in a session Synopia drives. Esc in a terminal goes to the program, and Ctrl-C in insert mode interrupts it (bg-view.js).
    Claude's foreground step is the turn: its view asks "Interrupt?" on Esc */
-const stoppable = s => { const b = shownBg(); return b && !b.step && bgState(b) === "running" && (b.own || b.creds || (s.state.driven && !termPid(s))) ? b : null; };
+const stoppable = s => { const b = shownBg(); return b && !b.step && bgState(b) === "running" && (b.own || b.creds || b.detached || (s.state.driven && !termPid(s))) ? b : null; };
 /* the main conversation's steps that can go: a running foreground Bash or Agent (the backend's `fg`), in a
    running turn of a session Synopia drives */
 const bgSteps = s => !s || !s.state.driven || termPid(s) || view || s.state.light !== "green" ? [] : s.items.filter(it => it.k === "tool" && it.fg && it.state === "running");
@@ -263,7 +263,7 @@ export function askNow() {
 export function askClose() {
   const s = cur(); if (!s) return false;
   const b = stoppable(s);
-  if (b) { const what = b.own || b.creds ? "command" : b.kind === "monitor" ? "monitor" : "shell"; if (!askInBox("stop", `<b>Stop this ${what}?</b> <kbd>x</kbd> again to stop it. Any other key to keep it running.`)) return false; ask.bg = b.toolUseId; return true; }
+  if (b) { const what = b.own || b.creds ? "command" : b.detached ? "process" : b.kind === "monitor" ? "monitor" : "shell"; if (!askInBox("stop", `<b>Stop this ${what}?</b> <kbd>x</kbd> again to stop it. Any other key to keep it running.`)) return false; ask.bg = b.toolUseId; return true; }
   if (view && shownBg()) return false; // an ended run's view: nothing to stop, and x doesn't close the session from here
   const other = !s.state.driven || Boolean(termPid(s)), stops = other ? "" : closeStops(s);
   return askInBox("close", other
@@ -277,7 +277,7 @@ function confirm() {
   const a = ask; dismiss();
   const s = cur(); if (!a || a.sid !== current || !s) return;
   if (a.kind === "interrupt" && canInterrupt(s)) act({ t: "interrupt", sid: s.id });
-  else if (a.kind === "stop") { const b = stoppable(s); if (b && b.toolUseId === a.bg) act(b.own ? { t: "bangStop", sid: s.id, bg: b.toolUseId } : b.creds ? { t: "credsCancel", sid: s.id } : { t: "stopTask", sid: s.id, bg: b.toolUseId }, { done: (ok, error) => { if (!ok && error) toast(error); } }); }
+  else if (a.kind === "stop") { const b = stoppable(s); if (b && b.toolUseId === a.bg) act(b.own ? { t: "bangStop", sid: s.id, bg: b.toolUseId } : b.detached ? { t: "detachedStop", sid: s.id, bg: b.toolUseId } : b.creds ? { t: "credsCancel", sid: s.id } : { t: "stopTask", sid: s.id, bg: b.toolUseId }, { done: (ok, error) => { if (!ok && error) toast(error); } }); }
   else if (a.kind === "background" && bgSteps(s).length) act({ t: "background", sid: s.id });
   else if (a.kind === "close") closeSession(s);
   else if (a.kind === "now" && canSendNow(s)) sendNow(s);

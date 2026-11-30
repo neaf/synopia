@@ -57,11 +57,24 @@ export function credsBg(s) {
   return [{ toolUseId: `creds:${f.root}`, creds: f.root, kind: "shell", description: "Refresh credentials", command: f.command || "", timeout: 0, persistent: false,
     start: new Date(f.at).toISOString(), end: null, status: "running", summary: "", cardAt: f.cardAt ?? null, waiting: !!f.waiting, quiet: !!f.quiet }];
 }
-/* Claude's own background work (not a step of its turn, nor yours or Synopia's): what "N running in the background" counts */
+/* The processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30, the user: "could we still
+   somehow monitor/show it as background shell or monitor?"), as shells of the panel marked `detached`. Its exit
+   code is never known: an end is "ended", or "killed" when you stopped it. */
+const detachedMemo = new WeakMap();
+export function detachedBg(s) {
+  const runs = s?.detached; if (!runs || !runs.length) return [];
+  let out = detachedMemo.get(runs);
+  if (!out) detachedMemo.set(runs, out = runs.map(r => ({ toolUseId: r.id, detached: true, kind: "shell", description: "", command: r.cmd, timeout: 0, persistent: false,
+    start: new Date(r.at).toISOString(), end: r.end ? new Date(r.end).toISOString() : null, status: r.end === null ? "running" : r.stopped ? "killed" : "ended",
+    summary: "", pid: r.pid, out: r.out, path: r.path })));
+  return out;
+}
+/* Claude's own background work (not a step of its turn, nor yours or Synopia's): what "N running in the background"
+   counts, its detached processes too */
 export const isClaudeBg = b => !b.own && !b.step && !b.creds;
-/* a session's runs for the panel and the shell view: Claude's background shells and monitors, its foreground Bash
-   steps (the shell view only), your `!` runs, then the credential refresh */
-export const bgAll = s => [...(s?.background || []), ...stepBg(s), ...ownBg(s), ...credsBg(s)];
+/* a session's runs for the panel and the shell view: Claude's background shells and monitors, its detached processes,
+   its foreground Bash steps (the shell view only), your `!` runs, then the credential refresh */
+export const bgAll = s => [...(s?.background || []), ...detachedBg(s), ...stepBg(s), ...ownBg(s), ...credsBg(s)];
 /* a session's background shell or monitor, by its tool use id (a `!` run by its id) */
 export const bgById = (s, id) => bgAll(s).find(b => b.toolUseId === id);
 /* what a view id names in the session: a subagent or a shell or monitor */

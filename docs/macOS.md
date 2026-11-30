@@ -25,7 +25,7 @@ A test can pass variables to an app it launches only through `open --env NAME=va
 
 ## `ps`
 
-Every `ps` call is `/bin/ps -o <field>= -p <pid>` with env `LC_ALL=C TZ=UTC`, run async with a 2 s timeout, so it never blocks the event loop. Code: `macos.ts` `ps`. Test: `macos.test.ts`.
+Every `ps` call for one process is `/bin/ps -o <field>= -p <pid>` with env `LC_ALL=C TZ=UTC`, run async with a 2 s timeout, so it never blocks the event loop. The two listings of all the user's processes are under "Processes by an environment variable". Code: `macos.ts` `ps`. Test: `macos.test.ts`.
 
 | Outcome | `ps` does | `macos.ts` gives |
 |---|---|---|
@@ -37,6 +37,42 @@ Every `ps` call is `/bin/ps -o <field>= -p <pid>` with env `LC_ALL=C TZ=UTC`, ru
 - `ps -o lstart=` depends on locale and zone and pads single-digit days (`Wed Nov  4 …`); run it with `LC_ALL=C TZ=UTC`. `procStart` keeps the text as printed; `sameStart` compares two with runs of spaces squashed. See [Daemon files](Daemon%20files.md#quirk-process-start-strings). Test: `macos.test.ts` "a single-digit day padded".
 - Liveness is `kill(pid, 0)`: alive when it succeeds or fails with `EPERM` (another user's process). Code: `macos.ts` `alive`.
 - A child spawned `detached` leads its own process group; `signalGroup` signals the whole group (`kill(-pid)`), so grandchildren end too. Code: `macos.ts` `signalGroup`; users `bang.ts`, `login-env.ts`.
+
+## Processes by an environment variable
+
+`detached.ts` (2026-11-30) finds the jobs a session left running by the mark `SYNOPIA_SESSION=<session id>` in their environment. Every listing runs async with env `LC_ALL=C TZ=UTC`, a 2 s timeout and a 64 MB output cap. Code: `macos.ts` `procsWithEnv`, `stdoutOf`. Test: `detached.test.ts`. Settled with one scripted check on this machine, 2026-11-30 (`nohup` jobs started with the variable set, then the commands below).
+
+| Call | Prints |
+|---|---|
+| `ps -wwxE -U <uid> -o pid=,command=` | per process: the pid, a space, its arguments joined by spaces, then its environment as `NAME=value` words. About 0.5 MB for 300 processes, 0.25 s |
+| `ps -wwx -U <uid> -o pid=,ppid=,lstart=,command=` | per process: pid, parent pid, start (`Mon Nov 30 12:35:29 2026`, a single-digit day padded), its arguments alone |
+| `lsof -p <pid> -a -d 1 -Ftn` | field lines `p<pid>`, `f1`, `t<type>`, `n<name>`; exit 1 with nothing when there is no such process |
+
+- `procsWithEnv` takes the environment as what follows the arguments of the second listing in the first, so a variable named in the arguments (`env NAME=… cmd`) doesn't count. A process in only one listing has no environment.
+- `-ww`: no width limit. `-x`: processes with no terminal too. `-U`: the real user id, so only this user's processes. A byte `ps` can't print shows as `\` and three octal digits (vis(3); a newline in `sh -c` arguments is `\012`); `unvis` turns it back.
+- The environment is the one at the process's exec, not what it set later.
+
+### Quirk: a shell's environment is hidden
+
+- Symptom: a `nohup sh -c '…' &` job never shows the mark, though its children do.
+- Cause: `ps -E` prints no environment for `/bin/sh`, `bash`, `zsh` and `dash` processes, even of the same user; `sleep` and `node` under them show theirs. Checked 2026-11-30 outside the Bash tool's sandbox; inside it `ps -E` shows no environment for any process.
+- Workaround: `detached.ts` climbs from each marked process to the job's top through marked processes and ones with no environment shown, stopping at launchd's child; through this daemon, or a process that shows an environment without the mark (the app, a terminal), it is no job. A job ends when its pid's start is gone, not when its marked children are, so a shell loop between two commands keeps running. A job that runs only shell builtins, with no marked process in it, isn't found.
+- Code: `detached.ts` `rootOf`. Test: `detached.test.ts` "only top-level detached jobs".
+
+### lsof types for descriptor 1
+
+| `t` | `n` | `stdoutOf` gives |
+|---|---|---|
+| `REG` | the file's real path (`/private/tmp/…`) | `file` with the path |
+| `CHR` | `/dev/null` | `null` |
+| `CHR` | `/dev/ttys004` | `tty` |
+| `PIPE` (or `FIFO`) | `->0x…` | `pipe` |
+| anything else (`unix`, …) | | `other` |
+| no `f1` line | | `none` |
+
+### A detached job's parent
+
+A job started with `&` from a Bash call has the call's shell as parent while the call runs; when the shell exits, macOS gives it launchd (pid 1) as parent. Claude Code's own process is the daemon's child, and its tool calls' shells, background shells and monitors are the CLI's. Checked 2026-11-30 (`sh -c` with `nohup … &`, parent read with `ps -o ppid=`).
 
 ## Real paths
 

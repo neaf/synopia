@@ -23,13 +23,15 @@
 //   card starts in the past; timers armed then count on the same clock. Steps play one at a time.
 // - The terminals' probe: every pid file under <claude-dir>/sessions/ is a live CLI that isn't
 //   Synopia's, and a take-over's signal only logs (the pretend CLI exits). No real process is asked
-//   or signalled.
+//   or signalled, apart from what a `bash` step starts (a real `/bin/sh -c`, for detached processes).
+// - A new session or a fork takes the query's `sessionId` when it has one, as the CLI does.
 // - A fresh state folder is seeded: state.json's open list holds every fixture session, with the
 //   status, the age and the process end the script gives.
 // The script format is described in docs/Page checks.md ("The scripted SDK").
 import fs from 'node:fs';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { spawn } from 'node:child_process';
 import type { CanUseTool, McpServerStatus, ModelInfo, Options, SDKMessage, SDKSessionInfo, SDKUserMessage, SlashCommand } from '@anthropic-ai/claude-agent-sdk';
 import { CANCEL_QUEUED } from '../src/sdk.ts';
 import { callServed } from '../src/agent-tools.ts';
@@ -61,6 +63,9 @@ export type Step = {
   // the scheduled tasks the CLI lists at a main turn's end: the query's Stop hooks run with them as
   // `session_crons` (docs/Agent SDK.md, "Scheduled tasks")
   crons?: { id: string; schedule: string; recurring: boolean; prompt: string }[];
+  // a real command, as Claude's Bash call runs it: `/bin/sh -c` in the query's cwd with the query's env (the
+  // session's mark, detached.ts), waited for; what it leaves running (`nohup … &`) is a detached process
+  bash?: string;
 };
 export type SessionScript = {
   // seeded into a fresh state folder: the status and its age, the open entry's folder, and how long
@@ -248,7 +253,7 @@ class ScriptedSession implements QueryLike {
   constructor(env: Scripted, options: Options, prompt: AsyncIterable<SDKUserMessage>) {
     this.env = env;
     this.options = options;
-    this.sid = options.resume ?? randomUUID();
+    this.sid = options.resume ?? options.sessionId ?? randomUUID();
     this.cwd = options.cwd ?? '';
     this.canUseTool = options.canUseTool as CanUseTool;
     this.mcpServers = options.mcpServers as Record<string, unknown> | undefined;
@@ -256,7 +261,7 @@ class ScriptedSession implements QueryLike {
     // a fork (docs/Agent SDK.md, "Resume and fork in another folder"): a new id, the whole history copied
     // into a new file under the new cwd's project folder
     if (options.resume && options.forkSession) {
-      this.sid = randomUUID();
+      this.sid = options.sessionId ?? randomUUID();
       env.fork(options.resume, this.sid, this.cwd);
     }
     const script = env.script.sessions[this.sid];
@@ -464,6 +469,15 @@ class ScriptedSession implements QueryLike {
       } as Parameters<CanUseTool>[2]).catch(() => null) };
     }
     if (step.call) return { answer: this.call(step.call, t) };
+    if (step.bash !== undefined) {
+      const cmd = step.bash;
+      return { answer: new Promise<void>((done) => {
+        const env = Object.fromEntries(Object.entries(this.options.env ?? process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
+        const c = spawn('/bin/sh', ['-c', cmd], { cwd: this.cwd || undefined, env, stdio: 'ignore' });
+        c.on('exit', () => done());
+        c.on('error', () => done());
+      }) };
+    }
     return { answer: null };
   }
 

@@ -15,9 +15,10 @@ import { Transcripts } from './transcripts.ts';
 import { Publisher } from './publisher.ts';
 import { Sessions } from './sessions.ts';
 import { CliTerminals, realEnd } from './cli-terminals.ts';
-import { realSdk, mcpProbe, awsAuthRefreshOf } from './sdk.ts';
+import { realSdk, mcpProbe, awsAuthRefreshOf, bundledCli } from './sdk.ts';
 import { Creds, gitRoot, guessCommand } from './creds.ts';
 import { Terms } from './terms.ts';
+import { Detached, MARK as DETACHED_MARK } from './detached.ts';
 import { shellPty } from './pty.ts';
 import { Mcp, cliRunner } from './mcp.ts';
 import { loadBat } from './preview.ts';
@@ -111,6 +112,8 @@ const home = scripted?.home ?? homedir();
 // the Dock gives the daemon launchd's short PATH, and every session's tools need the real one.
 // Not under the script (no CLI runs), nor in a successor (it inherits the merged environment).
 if (!scripted) await loadLoginEnv({ log });
+// A daemon started from a session's shell has that session's mark: what it starts carries only its own (detached.ts).
+delete process.env[DETACHED_MARK];
 const store = openStore(stateDir, { log });
 // The bundled agent-harness (R3.17): read once, its counts logged. Every process a session starts
 // loads it as a plugin with its rules appended (built afresh per start: your CLAUDE.md may change),
@@ -159,6 +162,7 @@ const publisher = new Publisher({
   onRunning: (sid, r) => sessions.runningChanged(sid, r),
   onWorkEnded: (sid) => writer.workEnded(sid),
   layout: () => sessions.layout.get(),
+  detached: (sid) => detached.of(sid),
 });
 // bat for the file preview, found once (plain text without it)
 const bat = loadBat({ log });
@@ -194,6 +198,13 @@ const sessions = new Sessions({
   onSignedOut: (sid, cwd, on) => void creds.signedOut(sid, cwd, on),
   onGone: (sid) => creds.forget(sid),
 });
+// The processes Claude left running past its Bash calls (detached.ts): found by the mark every session's
+// process carries, again after a restart; an orphaned Claude Code (the bundled CLI) is none.
+const cli = bundledCli();
+const detached = new Detached({
+  terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined,
+  changed: (sid) => publisher.changed(sid), isClaude: (command) => !!cli && command.includes(cli), self: process.pid,
+});
 
 // The credential refresh of a session's folder when its model sign-in expires (creds.ts): the folder's saved
 // command in a pseudo-terminal, `zsh -lc` (`sh -lc` under the script, so a check reads no profile of yours).
@@ -217,7 +228,7 @@ const mcp = new Mcp({ runner: scripted?.mcpRunner ?? cliRunner, probe: (cwd) => 
 
 // Page frames (router.ts): checked, one module acts, actions acked.
 const fileRefs = new FileRefs({ home });
-const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined });
+const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, detached, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined });
 
 try {
   server = await startServer({
@@ -260,6 +271,7 @@ await daemon.ready({
     mcp.stop();
     creds.stop();
     terminals.stop();
+    detached.stop();
     sessions.stop();
     publisher.stop();
     transcripts.stop();
@@ -269,5 +281,6 @@ await daemon.ready({
 }, { port: (server as Server).port, token, version: VERSION, v: PROTOCOL });
 terminals.start();
 sessions.start();
+detached.start();
 assessor?.start(); // your CLAUDE.md, once per daemon
 scripted?.attach(sessions); // the scripted sessions' processes start

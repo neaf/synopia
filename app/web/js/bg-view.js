@@ -92,9 +92,9 @@ export function loadEarlierOutput() {
 }
 
 const kb = n => n < 1024 ? `${n} bytes` : n < 1024 * 1024 ? `${Math.round(n / 1024)} KB` : `${(n / 1024 / 1024).toFixed(1)} MB`;
-const kindWord = b => b.own ? "Your shell command" : b.step ? "Shell in Claude's turn" : b.creds ? "Shell" : b.kind === "monitor" ? (b.persistent ? "Monitor, until the session ends" : "Monitor") : "Background shell";
+const kindWord = b => b.own ? "Your shell command" : b.step ? "Shell in Claude's turn" : b.creds ? "Shell" : b.detached ? "Detached process" : b.kind === "monitor" ? (b.persistent ? "Monitor, until the session ends" : "Monitor") : "Background shell";
 /* how it ended, as the panel words it (rail.js bgState): the word, its status mark */
-const ENDS = { done: ["Finished", "done"], failed: ["Failed", "failed"], stopped: ["Stopped", "stopped"], killed: ["Stopped", "stopped"], "timed out": ["Timed out", "timeout"] };
+const ENDS = { done: ["Finished", "done"], failed: ["Failed", "failed"], stopped: ["Stopped", "stopped"], killed: ["Stopped", "stopped"], "timed out": ["Timed out", "timeout"], ended: ["Ended", "done"] };
 const endOf = st => ENDS[st] || ["Finished", "done"];
 const msOf = (b, st) => (b.end ? new Date(b.end) : st === "timed out" ? new Date(new Date(b.start).getTime() + b.timeout) : nowish) - new Date(b.start);
 
@@ -111,6 +111,7 @@ export function bgHeaderHTML(s, b, modelLabel) {
   const whose = owner ? `of the subagent <button class="link" data-agent="${esc(owner.id)}" title="Open its transcript">${esc(owner.description)}</button> in ${back}` : `in ${back}`;
   const f = b.creds ? credsOf(s.id) : null, n = f ? f.sids.length : 0;
   const hears = b.own ? "Claude gets the command and its output when it ends." : b.creds ? `Synopia runs it for ${n === 1 ? "this session" : `the ${n} sessions`} in ${esc(b.creds)} when their sign-in expires.`
+    : b.detached ? `It outlived the Bash call that started it, so Claude isn't told when it ends. Process ${esc(b.pid)}${b.path ? `, output in ${esc(b.path)}` : ""}.`
     : b.step ? (st === "running" ? "Claude waits for it." : "Claude read its result.") : b.kind === "monitor" ? "Claude hears each event." : "Claude hears when it ends.";
   const title = b.own || b.creds ? b.command : b.description || b.command;
   return `${titleWithCrumb(s, title, b.creds ? "Refresh credentials" : title)}
@@ -125,6 +126,7 @@ export function bgLogEntries(s, b, runView) {
   if (b.own) return ownLogEntries(s, b, runView);
   if (b.step) return stepLogEntries(s, b, runView);
   if (b.creds) return credsLogEntries(s, b, runView);
+  if (b.detached) return detachedLogEntries(s, b, runView);
   const o = outs.get(`${s.id}|${b.toolUseId}`), st = bgState(b), running = st === "running", out = [];
   if (o && o.from > 0) out.push(["earlier", `<p class="earlier"><button data-earlier>Show earlier output</button> (${b.kind === "monitor" ? `${+o.from} more events` : `${kb(o.from)} more`})</p>`]);
   const lost = o && o.lost ? (o.lost === "gone" ? "Its output file is gone: macOS clears temporary files." : "The transcript names no output file for it.") : "";
@@ -176,6 +178,22 @@ function credsLogEntries(s, b, runView) {
   const run = runView({ input: b.command, out: null });
   return [["run", `<div class="ln tool bg-run running"><span class="g"${markAt(b.start)}>${ind("creds")}</span><div><span class="name">Refresh credentials</span>${run}</div></div>`],
     ["term", termBox(b)], ["live", liveRun(b)]];
+}
+
+/* A detached process (state.js detachedBg, 2026-11-30): its command with the grey `$`, then the file its stdout goes
+   to in a read-only terminal (the backend's tail of it, growing while it runs), or where its output goes instead,
+   then the live line or "Ended" (its exit code is never known). */
+const NO_FILE = { null: "Its output goes to /dev/null: there is nothing to show.", pipe: "Its output goes to a pipe, which Synopia can't read.",
+  tty: "Its output goes to a terminal, which Synopia can't read.", none: "It has no output open.", other: "Its output doesn't go to a file Synopia can read." };
+function detachedLogEntries(s, b, runView) {
+  const st = bgState(b), running = st === "running", out = [];
+  const say = b.out === "file" ? "" : b.out ? NO_FILE[b.out] || NO_FILE.other : running ? "Looking for where its output goes…" : "Synopia didn't find where its output went.";
+  const note = say ? `<div class="res note"><span class="lcorner" aria-hidden="true"></span><span class="note">${esc(say)}</span></div>` : "";
+  const run = runView({ input: b.command, out: null, stopped: false });
+  out.push(["run", `<div class="ln tool bg-run ${running ? "running" : "done"}"><span class="g"${markAt(b.start)}>●</span><div>${lineHTML(`<span class="name">Detached</span>(`, esc(b.command.split("\n")[0]), ")")}</div>${PS}${run.replace(/<\/div>$/, `${note}</div>`)}</div>`]);
+  if (b.out === "file") out.push(["term", termBox(b)]);
+  out.push(running ? ["live", liveRun(b)] : ["end", endLine(b, st)]);
+  return out;
 }
 
 /* A `!` run of yours: the command on the prompt band as in the transcript, its terminal, then the live line while
