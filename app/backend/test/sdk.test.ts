@@ -83,6 +83,24 @@ test('sdk: interrupt passes cancelQueued only with the capability, and maps the 
   assert.deepEqual(exits, [[null, true]]);
 });
 
+test('sdk: a session\'s process is started through spawnClaudeCodeProcess, detached, its stderr kept; the probes keep the SDK\'s spawn', async () => {
+  const q = fakeQuery();
+  const p = new SessionProcess({ cwd: '/w' }, { onMessage: () => {}, onExit: () => {}, canUseTool: noAsk }, q.fn);
+  const spawnCli = q.calls[0].options.spawnClaudeCodeProcess;
+  assert.equal(typeof spawnCli, 'function');
+  // the SDK calls no Options.stderr for a process it didn't spawn (docs/Agent SDK.md, "Synopia starts the CLI")
+  const child = (spawnCli as NonNullable<typeof spawnCli>)({ command: '/bin/sh', args: ['-c', 'echo made-up line >&2; echo "pgid=$(ps -o pgid= -p $$ | tr -d " ")"; echo "pid=$$"'], cwd: '/tmp', env: { ...process.env }, signal: new AbortController().signal });
+  let out = '';
+  child.stdout.on('data', (d) => { out += String(d); });
+  await new Promise<void>((r) => child.once('exit', () => r()));
+  await tick();
+  assert.equal(p.stderrTail().at(-1), 'made-up line');
+  const pgid = /pgid=(\d+)/.exec(out)?.[1], pid = /pid=(\d+)/.exec(out)?.[1];
+  assert.ok(pid && pgid === pid, 'detached: it leads its own process group');
+  assert.equal(buildOptions({ cwd: '/w' }, noAsk, () => {}).spawnClaudeCodeProcess, undefined, 'none unless given');
+  p.close();
+});
+
 test('sdk: bash mode context goes as shouldQuery:false; stderr keeps the last lines; model and effort through the typed calls', async () => {
   const q = fakeQuery();
   const p = new SessionProcess({ cwd: '/w' }, { onMessage: () => {}, onExit: () => {}, canUseTool: noAsk }, q.fn);

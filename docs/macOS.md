@@ -36,7 +36,26 @@ Every `ps` call for one process is `/bin/ps -o <field>= -p <pid>` with env `LC_A
 - `ps -o tty=` gives `ttysNNN`, `??` when the process has no terminal. Code: `macos.ts` `ttyOf`; `cli-terminals.ts` `ttyDevice`. Test: `cli-terminals.test.ts` "takeoverNote and ttyDevice".
 - `ps -o lstart=` depends on locale and zone and pads single-digit days (`Wed Nov  4 …`); run it with `LC_ALL=C TZ=UTC`. `procStart` keeps the text as printed; `sameStart` compares two with runs of spaces squashed. See [Daemon files](Daemon%20files.md#quirk-process-start-strings). Test: `macos.test.ts` "a single-digit day padded".
 - Liveness is `kill(pid, 0)`: alive when it succeeds or fails with `EPERM` (another user's process). Code: `macos.ts` `alive`.
-- A child spawned `detached` leads its own process group; `signalGroup` signals the whole group (`kill(-pid)`), so grandchildren end too. Code: `macos.ts` `signalGroup`; users `bang.ts`, `login-env.ts`.
+- A child spawned `detached` leads its own process group; `signalGroup` signals the whole group (`kill(-pid)`), so grandchildren end too. Code: `macos.ts` `signalGroup`; user `login-env.ts`. A child that leads a session or group of its own escapes it, so the trees Synopia owns end by a walk instead ("Process trees").
+
+## Process trees
+
+`reap.ts` (2026-11-30, FR-PRC-01..04) ends every tree Synopia starts: a session's Claude Code with everything under it, and the command of a `!` run or the credential refresh. Why: on 2026-11-30 six sessions ran jest and typechecks at once and the 16 GB machine ran out of memory; the user paused two Claude Code processes with SIGSTOP, then Stop All left them running under launchd, and jest workers outlived their parents. Code: `reap.ts`, `macos.ts` `procRows`, `parseRows`. Test: `reap.test.ts`.
+
+| Call | Prints |
+|---|---|
+| `ps -x -U <uid> -o pid=,ppid=,stat=,lstart=` (env `LC_ALL=C TZ=UTC`, 2 s timeout) | per process of this user: pid, parent pid, state (`Ss`, `S+`, `R`, `T`, `Z`…), start (`Mon Nov 30 13:36:21 2026`, a single-digit day padded), then trailing spaces. About 340 lines, well under 0.1 s |
+
+- The state's first letter: `T` stopped (SIGSTOP, Ctrl-Z, SIGTTIN), `Z` a zombie (ended, not yet waited for: counts as gone). An `s` after it marks a session leader.
+- The tree is walked by parent pid, never by process group: the CLI starts each Bash tool command as a session leader with its own group ([Claude Code terminals](Claude%20Code%20terminals.md#process-groups-of-a-sessions-process)), and a `nohup … &` job stays in its tool call's group, so a group signal would miss the first and hit the second.
+- The tree is taken while its root lives. Once a parent ends, macOS gives its children launchd (pid 1) as parent ("A detached job's parent" below), and they can no longer be told from a detached job; taken before, they are still known by pid and start.
+- Before any signal the listing is read again, and only members with the same pid and start are signalled: a pid that ended meanwhile may belong to another process.
+- Order: SIGCONT to every member in state `T`, then SIGTERM deepest first (jest's workers before jest, jest before yarn, yarn before the shell, the root last), so no parent sees a child die and starts another. Every 100 ms the listing is read again; after 3 s SIGKILL goes to each member still there with its start, and to what it started since.
+- Stopped processes, checked 2026-11-30 (Node 22, a scripted check now pinned by the test below): SIGTERM to a stopped process whose SIGTERM action is the default ends it at once, no SIGCONT needed (`/bin/sleep`). A process that handles SIGTERM (a `process.on('SIGTERM')` handler, a shell's `trap`; Claude Code has one) stays stopped with the signal pending, and its handler runs only once it gets SIGCONT. That is why the two paused Claude Code processes outlived Stop All. Test: `reap.test.ts` "macOS: ps shows a stopped process as T; SIGTERM ends it at once without a handler, and only once continued with one".
+- The daemon waits for every end in flight before it exits (`Reaper.settled`, at most the 3 s grace and a listing). The crash exit can't wait: one blocking listing (`procRowsSync`), then SIGCONT and SIGTERM to each tree it owns (`endAllSync`); what is left the next backend ends at its start (`orphans.ts`).
+- A previous backend's Claude Code, found at start: a process of this user whose parent is launchd, whose command is the bundled CLI, and whose environment carries `SYNOPIA_SESSION` with a session of this state folder's open list (`procsWithEnv`, "Processes by an environment variable"). A live backend's Claude Code is that backend's child, never launchd's. Logged as `orphans.ended cli=N n=N continued=N killed=N`. Code: `orphans.ts`. Test: `reap.test.ts` "orphans: …".
+- Exempt: a detached job (`detached.ts`) left the tree before it was taken (its Bash call's shell ended, launchd adopted it), so it is never in one.
+- Known gap: when a session's Claude Code ends by itself without Synopia asking (a crash of the CLI), its tree wasn't taken; a tool call's shell it leaves running is adopted by launchd and shows as a detached run in the session's panel, where x, x stops it.
 
 ## Processes by an environment variable
 

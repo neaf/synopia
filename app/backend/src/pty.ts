@@ -6,21 +6,26 @@
 // pty's line discipline then does what a terminal does with it (its echo, Ctrl-C as SIGINT to the
 // foreground group, Backspace). Inside the pty a small /bin/sh (the session leader) names the terminal, sets
 // its size and turns on job control, so the command runs in a process group of its own, the terminal's
-// foreground group: Ctrl-C reaches it, a kill goes to it, and the sh lives on to write the command's exit
-// code to fd 3. Then Node ends cat's input. resize() sets the terminal's size on its device (stty -f), and
+// foreground group: Ctrl-C reaches it, and the sh lives on to write the command's exit code to fd 3. Then
+// Node ends cat's input. stop() ends the tree under that sh (reap.ts), stopped processes and children that
+// left the group included (2026-11-30). resize() sets the terminal's size on its device (stty -f), and
 // the kernel sends the command SIGWINCH. With `onErr`, the command's stderr goes to its own pipe (fd 4)
 // instead of the terminal. The output is only handed to `onData` and `onErr`: never logged nor stored here
 // (a sign-in's can hold a code or a URL). Facts: docs/Claude Code terminals.md, "A command in a pseudo-terminal".
 import { execFile, spawn } from 'node:child_process';
+import { reaper } from './reap.ts';
+import type { Reaper } from './reap.ts';
 
 // `code`: the command's exit code (128 + the signal's number when a signal ended it); null when it timed
-// out or never ran. `killed`: kill() was called. `error`: it couldn't start (a folder that is gone).
+// out or never ran. `killed`: stop() was called. `error`: it couldn't start (a folder that is gone).
 export type PtyEnd = { code: number | null; timedOut: boolean; killed: boolean; error?: string };
 export type PtyRun = {
   write(text: string): void; // to the terminal as typed: "\x03" is Ctrl-C, "\r" Enter
   resize(cols: number, rows: number): void; // the terminal's size: the command gets SIGWINCH
-  kill(signal?: NodeJS.Signals): void; // to the command's process group (SIGTERM by default)
-  group(): number | null; // that group's id, once the pty reported it
+  // Its stop: the command's whole tree ends (reap.ts: SIGCONT to what is stopped, SIGTERM leaves first,
+  // SIGKILL after `graceMs`, 3 s by default). One asked before the pty reported the group runs then.
+  stop(graceMs?: number): void;
+  group(): number | null; // the command's group id (the inner sh's pid), once the pty reported it
   done: Promise<PtyEnd>;
 };
 export type PtyOptions = {
@@ -32,6 +37,7 @@ export type PtyOptions = {
   login?: boolean; // `-lc` (default) or `-c`
   env?: NodeJS.ProcessEnv; // default: the daemon's
   cols?: number; rows?: number; // the terminal's size at the start (default: script's, 0 x 0)
+  reaper?: Reaper; // what ends its tree (reap.ts); default the daemon's
 };
 export type PtyStart = (command: string, o: PtyOptions) => PtyRun;
 
@@ -58,29 +64,33 @@ const dim = (n: number | undefined): number => (Number.isInteger(n) && (n as num
 export const shellPty: PtyStart = (command, o) => {
   const args = [WRAP, INNER, o.shell ?? '/bin/zsh', o.login === false ? '-c' : '-lc', command, o.onErr ? '1' : '0', String(dim(o.rows)), String(dim(o.cols))];
   const p = spawn('/bin/sh', ['-c', ...args], { cwd: o.cwd, env: o.env ?? process.env, stdio: ['pipe', 'pipe', 'pipe', 'pipe', 'pipe'], detached: true });
+  const reap = o.reaper ?? reaper;
   let pid: number | null = null, exit: number | null = null, end: number | null = null, tty: string | null = null;
   let timedOut = false, killed = false, over = false, error: string | undefined;
-  let wanted: NodeJS.Signals | null = null; // a kill before the pty reported the group: sent once it does
+  let wanted: { graceMs?: number } | null = null; // a stop asked before the pty reported the group: it runs once it does
   let size: [number, number] | null = null, sizing = false; // a size asked before the terminal was named, or while one was set
   let resolve!: (e: PtyEnd) => void;
   const done = new Promise<PtyEnd>((r) => { resolve = r; });
   let grace: NodeJS.Timeout | null = null;
-  const timer = o.timeoutMs ? setTimeout(() => { timedOut = true; kill('SIGTERM'); }, o.timeoutMs) : null;
+  const timer = o.timeoutMs ? setTimeout(() => { timedOut = true; stop(); }, o.timeoutMs) : null;
   timer?.unref?.();
   const finish = () => {
     if (over) return;
     over = true;
+    if (pid !== null) reap.disown(pid);
     if (timer) clearTimeout(timer);
     if (grace) clearTimeout(grace);
     // no exit line: a signal took the inner sh too, and script's code is the signal's number
     const code = timedOut || error ? null : exit ?? (end === null ? null : end > 0 && end < 64 ? 128 + end : end);
     resolve(error ? { code, timedOut, killed, error } : { code, timedOut, killed });
   };
-  function kill(signal: NodeJS.Signals = 'SIGTERM'): void {
+  // The tree under the inner sh (the group's leader): the command and all it started, with the sh, which
+  // traps TERM and so lives on to write the exit code. script, cat and the outer sh end after it.
+  function stop(graceMs?: number): void {
     if (over) return;
     killed = killed || !timedOut;
-    if (pid === null) { wanted = signal; return; }
-    try { process.kill(-pid, signal); } catch { /* gone */ }
+    if (pid === null) { wanted = { graceMs }; return; }
+    void reap.endTree(pid, graceMs);
   }
   // One size at a time on the terminal's device; the last one asked meanwhile follows.
   function sizeNow(): void {
@@ -108,7 +118,7 @@ export const shellPty: PtyStart = (command, o) => {
       if (word === 'tty') { if (/^\/dev\/tty\w+$/.test(n ?? '')) { tty = n; sizeNow(); } continue; }
       const v = Number(n);
       if (!Number.isInteger(v)) continue;
-      if (word === 'pid') { pid = v; if (wanted) kill(wanted); }
+      if (word === 'pid') { pid = v; reap.own(v); if (wanted) stop(wanted.graceMs); }
       else if (word === 'exit') exit = v;
       else if (word === 'end') {
         end = v;
@@ -125,7 +135,7 @@ export const shellPty: PtyStart = (command, o) => {
       size = [cols, rows];
       sizeNow();
     },
-    kill,
+    stop,
     group: () => pid,
     done,
   };

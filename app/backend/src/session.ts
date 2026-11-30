@@ -1041,8 +1041,15 @@ export class Session {
           await Promise.race([proc.interrupt(), new Promise((r) => setTimeout(r, YIELD_INTERRUPT_MS))]);
         } catch { /* it ends below either way */ }
       }
-      proc.close();
+      this.closeProc(proc);
     })();
+  }
+
+  // A process ends now with its whole tree (sdk.ts close, reap.ts); the counts are logged.
+  private closeProc(proc: SessionProcess): void {
+    void proc.close().then((r) => {
+      if (r?.n) this.d.log('session.treeEnded', { sid: this.id, n: r.n, continued: r.continued, killed: r.killed });
+    });
   }
 
   // ---------- from the transcripts ----------
@@ -1203,8 +1210,10 @@ export class Session {
     this.bang?.kill();
     this.bang = null;
     this.cards.close();
-    proc?.close();
-    if (proc) this.ended();
+    if (proc) {
+      this.closeProc(proc);
+      this.ended();
+    }
     return Boolean(proc && !proc.done);
   }
 
@@ -1219,7 +1228,7 @@ export class Session {
     this.proc = null;
     this.state = 'idle';
     if (proc) {
-      proc.close();
+      this.closeProc(proc);
       this.ended();
     }
   }

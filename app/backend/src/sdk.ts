@@ -19,7 +19,10 @@ import type {
 } from '@anthropic-ai/claude-agent-sdk';
 import type { ZodRawShape } from 'zod';
 import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
 import { MARK } from './detached.ts';
+import { reaper as theReaper } from './reap.ts';
+import type { Ended, Member, Reaper } from './reap.ts';
 import { MAX_IMAGE_BYTES, MAX_TOTAL_IMAGE_BYTES, IMAGE_TYPES } from '../../web/js/protocol.js';
 
 // The part of the SDK's Query that Synopia uses. `interrupt` takes `{cancelQueued}`, which the
@@ -178,7 +181,8 @@ export function userMessage(content: Content, uuid: string): SDKUserMessage {
 // started without it never gets it (docs/Agent SDK.md, "Live run PL-2", e). `onCrons`: a Stop hook that
 // reads the scheduled tasks at each main turn's end and lets the turn end as it would (docs/Agent SDK.md,
 // "Scheduled tasks"); with it the CLI writes a `stop_hook_summary` record at each turn's end.
-export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (data: string) => void, onCrons?: (crons: Cron[]) => void): Options {
+// `spawn`: the process's start (cliSpawner), so Synopia knows its pid and ends its tree.
+export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (data: string) => void, onCrons?: (crons: Cron[]) => void, spawnCli?: Options['spawnClaudeCodeProcess']): Options {
   const opts: Options = {
     cwd: o.cwd,
     canUseTool,
@@ -188,6 +192,7 @@ export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (d
     env: { ...process.env, [STATE_FLAG]: '1', ...(o.mark ? { [MARK]: o.mark } : {}) },
     stderr,
   };
+  if (spawnCli) opts.spawnClaudeCodeProcess = spawnCli;
   if (o.sessionId && (!o.resume || o.fork)) opts.sessionId = o.sessionId;
   if (onCrons) {
     opts.hooks = { Stop: [{ hooks: [async (input) => {
@@ -214,6 +219,25 @@ export function buildOptions(o: StartOptions, canUseTool: CanUseTool, stderr: (d
   return opts;
 }
 
+// docs/Agent SDK.md, "Synopia starts the CLI" (2026-11-30): the documented spawnClaudeCodeProcess, which runs
+// the command, arguments, folder and environment the SDK gives with Node's spawn, and passes on its `signal`
+// (aborted only after the SDK's stdin-EOF grace, so its force-kill comes after the graceful chance). stderr is
+// piped to `stderr`: the SDK reads none from a process it didn't spawn. `detached`: the CLI leads its own
+// process group, so a Ctrl-C to dev.sh's terminal reaches the daemon only, which ends each tree in order.
+// `started` and `exited` get its pid.
+export function cliSpawner(started: (pid: number) => void, exited: (pid: number) => void, stderr: (data: string) => void): NonNullable<Options['spawnClaudeCodeProcess']> {
+  return (o) => {
+    const p = spawn(o.command, o.args, { cwd: o.cwd, env: o.env, stdio: ['pipe', 'pipe', 'pipe'], detached: true, signal: o.signal });
+    p.stderr.setEncoding('utf8').on('data', (d: string) => stderr(d));
+    const pid = p.pid;
+    if (pid) {
+      started(pid);
+      p.once('exit', () => exited(pid));
+    }
+    return p;
+  };
+}
+
 export class SessionProcess {
   readonly input = new InputQueue();
   private q: QueryLike;
@@ -223,18 +247,26 @@ export class SessionProcess {
   private ended = false;
   private sent = new Map<string, Returned>();
   private bangSent = new Map<string, string>(); // pushBang's texts by uuid, so a cancelled one still goes to Claude
+  // Its tree (reap.ts): the CLI's pid once spawned (none under a fake or scripted query), the tree the idle
+  // end took, and close()'s end.
+  private reaper: Reaper;
+  private pid: number | null = null;
+  private taken: Promise<Member[]> | null = null;
+  private closing: Promise<Ended | null> | null = null;
   capabilities: string[] = []; // from system/init
   done = false;
 
-  constructor(start: StartOptions, events: ProcessEvents, queryFn: QueryFn = realSdk.query) {
+  constructor(start: StartOptions, events: ProcessEvents, queryFn: QueryFn = realSdk.query, reaper: Reaper = theReaper) {
     this.events = events;
+    this.reaper = reaper;
+    const spawnCli = cliSpawner((pid) => { this.pid = pid; reaper.own(pid); }, (pid) => this.exited(pid), (d) => this.keepStderr(d));
     const options = buildOptions(start, (name, input, o) => this.events.canUseTool(name, input, o), (d) => this.keepStderr(d), (c) => {
       try {
         this.events.onCrons?.(c);
       } catch (e) {
         this.events.onError?.('message', e);
       }
-    });
+    }, spawnCli);
     this.q = queryFn({ prompt: this.input, options });
     void this.read();
   }
@@ -292,21 +324,50 @@ export class SessionProcess {
     return this.ended;
   }
 
-  // Lets the process end once its turn is over (the input closes).
+  // Lets the process end once its turn is over (the input closes): the idle end. Its tree is taken now and
+  // what is stopped in it continued, so the CLI (or a tool call) the user paused can end; what is still
+  // there once the CLI exited ends then (exited).
   end(): void {
     this.ended = true;
     this.input.end();
+    if (this.pid && !this.taken && !this.closing) {
+      this.taken = this.reaper.take(this.pid).then((t) => { this.reaper.continueStopped(t); return t; });
+      void this.reaper.track(this.taken);
+    }
   }
 
-  // Ends it now (quit).
-  close(): void {
+  // Ends it now (close, quit, a terminal took it), its whole tree with it (reap.ts): taken while the CLI
+  // lives, then SIGCONT to what is stopped, SIGTERM leaves first (the CLI last), and the SDK's close();
+  // SIGKILL after 3 s to what is still there. Resolves once the tree is gone (null: no pid known).
+  close(): Promise<Ended | null> {
     this.ended = true;
     this.input.end();
-    try {
-      this.q.close?.();
-    } catch {
-      /* already gone */
+    if (this.closing) return this.closing;
+    const shut = () => {
+      try {
+        this.q.close?.();
+      } catch {
+        /* already gone */
+      }
+    };
+    const pid = this.pid;
+    if (!pid) {
+      shut();
+      return (this.closing = Promise.resolve(null));
     }
+    return (this.closing = this.reaper.track((async () => {
+      const ending = this.reaper.end(await this.reaper.take(pid));
+      shut();
+      return ending;
+    })()));
+  }
+
+  // The CLI exited. After the idle end, what it left of its tree ends too.
+  private exited(pid: number): void {
+    this.reaper.disown(pid);
+    const taken = this.taken;
+    if (!taken || this.closing) return;
+    void this.reaper.track(taken.then((t) => this.reaper.end(t.slice(1))));
   }
 
   stderrTail(): string[] {

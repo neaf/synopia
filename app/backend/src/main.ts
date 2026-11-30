@@ -20,6 +20,8 @@ import { Creds, gitRoot, guessCommand } from './creds.ts';
 import { Terms } from './terms.ts';
 import { Detached, MARK as DETACHED_MARK } from './detached.ts';
 import { shellPty } from './pty.ts';
+import { reaper } from './reap.ts';
+import { endOrphans } from './orphans.ts';
 import { Mcp, cliRunner } from './mcp.ts';
 import { loadBat } from './preview.ts';
 import { Router } from './router.ts';
@@ -201,6 +203,12 @@ const sessions = new Sessions({
 // The processes Claude left running past its Bash calls (detached.ts): found by the mark every session's
 // process carries, again after a restart; an orphaned Claude Code (the bundled CLI) is none.
 const cli = bundledCli();
+// A previous backend's Claude Code still running under launchd, with its tree (orphans.ts): ended once, now.
+// Only of this state folder's sessions; not under the script (no CLI runs) nor --dry-run (a check signals nothing).
+if (cli && !scripted && !dryRun) {
+  const ours = new Set(store.state.open.map((e) => e.id));
+  void reaper.track(endOrphans({ isClaude: (command) => command.includes(cli), ours: (sid) => ours.has(sid), log }));
+}
 const detached = new Detached({
   terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined,
   changed: (sid) => publisher.changed(sid), isClaude: (command) => !!cli && command.includes(cli), self: process.pid,

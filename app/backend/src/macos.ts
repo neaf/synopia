@@ -2,7 +2,7 @@
 // `/bin/ps -o <field>= -p <pid>` under `LC_ALL=C TZ=UTC`; see docs/macOS.md#ps.
 // Each probe tells a failure (timeout, spawn error: `null`) from "no such process" (`''` or 0), so a
 // caller can try again instead of remembering a transient failure as a fact.
-import { execFile } from 'node:child_process';
+import { execFile, execFileSync } from 'node:child_process';
 
 export const PS = '/bin/ps';
 export const PS_TIMEOUT_MS = 2000;
@@ -58,17 +58,6 @@ export function alive(pid: number): boolean {
 // One process; throws when it can't be signalled (gone, or not ours).
 export function signal(pid: number, sig: NodeJS.Signals): void {
   process.kill(pid, sig);
-}
-
-// Whether any process of a group still lives (signal 0 to the group).
-export function groupAlive(pid: number): boolean {
-  if (!Number.isInteger(pid) || pid <= 0) return false;
-  try {
-    process.kill(-pid, 0);
-    return true;
-  } catch (e) {
-    return (e as NodeJS.ErrnoException).code === 'EPERM';
-  }
 }
 
 // A whole process group (a child started `detached` leads its own); quiet when it is gone.
@@ -133,6 +122,39 @@ export async function procsWithEnv(name: string, o: ListOptions = {}): Promise<P
     out.push({ pid, ppid: Number(m[2]), start: m[3], command, env: rest.trim() !== '', value: re.exec(rest)?.[1] ?? null });
   }
   return out;
+}
+
+// ---------- process trees (reap.ts, 2026-11-30) ----------
+
+// A process of this user as the tree listing gives it: `stat` is `ps -o stat=` (its first letter the state:
+// `T` stopped, `Z` a zombie, docs/macOS.md "Process trees"), `start` its lstart as printed.
+export type Row = { pid: number; ppid: number; stat: string; start: string };
+const ROW_LINE = /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})\s*$/;
+const treeArgs = (uid?: number) => ['-x', '-U', String(uid ?? process.getuid?.() ?? 0), '-o', 'pid=,ppid=,stat=,lstart='];
+
+export function parseRows(out: string): Row[] {
+  const rows: Row[] = [];
+  for (const l of out.split('\n')) {
+    const m = ROW_LINE.exec(l);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), stat: m[3], start: m[4] });
+  }
+  return rows;
+}
+
+// Every process of this user with its parent, state and start: one `ps -x -U <uid> -o pid=,ppid=,stat=,lstart=`.
+// null when it failed (unknown).
+export async function procRows(o: ListOptions = {}): Promise<Row[] | null> {
+  const out = await listing(o.bin ?? PS, treeArgs(o.uid), o.timeoutMs ?? PS_TIMEOUT_MS);
+  return out === null ? null : parseRows(out);
+}
+
+// The same, blocking: only for the crash exit, which has no event loop left to wait on.
+export function procRowsSync(): Row[] | null {
+  try {
+    return parseRows(execFileSync(PS, treeArgs(), { env: { LC_ALL: 'C', TZ: 'UTC' }, encoding: 'utf8', timeout: PS_TIMEOUT_MS, maxBuffer: LIST_MAX }));
+  } catch {
+    return null;
+  }
 }
 
 // A start as `ps -o lstart=` prints it under `TZ=UTC` ("Mon Nov 30 12:35:29 2026"), in ms; NaN when it isn't one.

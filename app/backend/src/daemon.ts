@@ -13,6 +13,7 @@ import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { join, relative, sep } from 'node:path';
 import { alive } from './macos.ts';
+import { reaper } from './reap.ts';
 import {
   DAEMON_LOG, EXIT, LockedError, acquireLock, clearStaleDaemonInfo, markHandover, ownStart, removeDaemonInfo, rotateLog, writeDaemonInfo,
 } from './daemon-files.ts';
@@ -296,6 +297,8 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     crashed = true;
     process.stderr.write(`${new Date().toISOString()} Synopia backend: ${kind}: ${(err as Error)?.stack ?? String(err)}\n`);
     log('backend.crash', { kind });
+    // no time to wait: SIGCONT and SIGTERM to every tree it owns; the next backend ends what is left (orphans.ts)
+    try { log('backend.crashEnded', { n: reaper.endAllSync() }); } catch { /* the exit goes on */ }
     try { parts?.flush(); } catch { /* the exit goes on */ }
     process.exit(EXIT.crash);
   };
@@ -325,6 +328,8 @@ export async function startDaemon(o: DaemonOptions): Promise<Daemon> {
     if (successor !== undefined && markHandover(stateDir, process.pid, { reason: reason as HandoverReason, successor })) handedOver = true;
     else removeDaemonInfo(stateDir, process.pid);
     parts.stop();
+    // every process tree Synopia started ends before the exit (reap.ts): at most its 3 s grace and the SIGKILL
+    await reaper.settled();
     parts.flush();
     await parts.close();
     lock.release();

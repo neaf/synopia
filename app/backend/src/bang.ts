@@ -8,12 +8,12 @@
 // pager. Its output as plain text (pty.ts plainText: no escape sequences, the pty's CRLF as LF), capped at
 // 30,000 characters (the Bash tool's default), is what the row, the preview and Claude get. Ctrl-C typed in
 // its terminal interrupts it (the pty's SIGINT to its group; an exit of 130 after it reads as stopped by
-// you); kill() (its stop) sends SIGTERM to its process group, SIGKILL 3 s later. It waits for input by
+// you); kill() (its stop) ends its whole tree (pty.ts stop: SIGCONT to what is stopped, SIGTERM leaves
+// first, SIGKILL 3 s later). It waits for input by
 // pty.ts InputWatch's rule (live run IN-1), and gets its panel card by runs.ts cardAt. The
 // command and its output then go to the session in the CLI's format (`<bash-input>`, `<bash-stdout>`,
 // `<bash-stderr>`), joined with "\n" into one user message that starts a turn (R5.13, 2026-11-27:
 // session.ts shareBang, sdk.ts pushBang), so Claude reacts to it without a follow-up of yours.
-import { groupAlive } from './macos.ts';
 import { InputWatch, plainText, shellPty } from './pty.ts';
 import type { PtyRun, PtyStart } from './pty.ts';
 import { cardAt } from './runs.ts';
@@ -59,7 +59,6 @@ export class Bang {
   private term: Term | null = null;
   private opts: BangOptions;
   private tick: NodeJS.Timeout | null = null;
-  private killTimer: NodeJS.Timeout | null = null;
   private watch: InputWatch | null = null;
   private finished = false;
   private raw = { out: '', err: '' }; // what the pty gave, before plainText and the cap
@@ -94,15 +93,12 @@ export class Bang {
     });
   }
 
-  // Its stop: SIGTERM to its process group, SIGKILL if it is still there after 3 s.
+  // Its stop: its whole tree ends (pty.ts stop, reap.ts: SIGCONT to what is stopped, SIGTERM leaves first,
+  // SIGKILL after 3 s to what is still there with the same start).
   kill(): void {
     if (this.finished || !this.pty) return;
     this.run.interrupted = true;
-    const pty = this.pty;
-    pty.kill('SIGTERM');
-    if (this.killTimer) return;
-    this.killTimer = setTimeout(() => { this.killTimer = null; const g = pty.group(); if (g === null || groupAlive(g)) pty.kill('SIGKILL'); }, this.opts.killAfterMs ?? KILL_AFTER_MS); // the group may outlive the shell
-    this.killTimer.unref?.();
+    this.pty.stop(this.opts.killAfterMs ?? KILL_AFTER_MS);
   }
 
   // The cap the output is cut at, in characters (code points).
@@ -148,13 +144,6 @@ export class Bang {
     this.finished = true;
     if (this.tick) clearTimeout(this.tick);
     this.watch?.stop();
-    // The SIGKILL stays armed only while something of the group lives (a child that ignored SIGTERM):
-    // once the group is empty its id can be reused, and that group must get no signal.
-    const g = this.pty?.group() ?? null;
-    if (this.killTimer && !(g !== null && groupAlive(g))) {
-      clearTimeout(this.killTimer);
-      this.killTimer = null;
-    }
     if (this.term?.ctrlC() && this.run.exit === 130) this.run.interrupted = true; // Ctrl-C typed in its terminal ended it
     this.term?.end();
     this.run.running = false;

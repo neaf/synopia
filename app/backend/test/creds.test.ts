@@ -17,7 +17,7 @@ function harness(commands: Record<string, string> = {}, prefill = '') {
     const done = new Promise<PtyEnd>((r) => { end = r; });
     const run = { command, cwd: o.cwd, typed: [] as string[], print: o.onData, end };
     runs.push(run);
-    return { write: (t) => run.typed.push(t), resize: () => {}, kill: () => end({ code: null, timedOut: false, killed: true }), group: () => null, done };
+    return { write: (t) => run.typed.push(t), resize: () => {}, stop: () => end({ code: null, timedOut: false, killed: true }), group: () => null, done };
   };
   const frames: CredsFrame[] = [];
   const refreshing: [string[], boolean][] = [];

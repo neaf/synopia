@@ -8,6 +8,7 @@ import path from 'node:path';
 import { Bang, bashInput, bashOutput, parseBashInput, parseBashOutput, splitBash, BANG_CAP } from '../src/bang.ts';
 import type { BangRun, BangOptions } from '../src/bang.ts';
 import { InputWatch, looksLikePrompt, plainText } from '../src/pty.ts';
+import { reaper } from '../src/reap.ts';
 import { Terms } from '../src/terms.ts';
 import { cardAt, CARD_AFTER_MS } from '../src/runs.ts';
 import { sessionState } from '../src/status.ts';
@@ -116,15 +117,38 @@ test('bang: a spawn that throws ends the run after the constructor, never inside
   assert.match((done as BangRun | null)?.error ?? '', /couldn't start/);
 });
 
-test('bang: the SIGKILL timer goes once the group is empty', async () => {
+test('bang: no SIGKILL waits once its tree is gone', async () => {
   let bang!: Bang;
   const done = new Promise<void>((resolve) => {
     bang = new Bang({ id: ID, cmd: 'sleep 30', cwd: tmp(), shell: '/bin/sh', killAfterMs: 60_000, onUpdate: () => {}, onDone: () => resolve() });
   });
   await new Promise((r) => setTimeout(r, 100));
+  const t0 = Date.now();
   bang.kill();
   await done;
-  assert.equal((bang as unknown as { killTimer: unknown }).killTimer, null, 'no SIGKILL armed for a group id that may be reused');
+  await reaper.settled();
+  assert.ok(Date.now() - t0 < 5000, 'the end settled as the tree went, not after the 60 s grace');
+});
+
+test('bang: its stop ends a stopped tree too (SIGCONT first), children that left the group included', async () => {
+  const dir = tmp();
+  let bang!: Bang;
+  const done = new Promise<BangRun>((resolve) => {
+    bang = new Bang({ id: ID, cmd: `sleep 30 & node -e "require('child_process').spawn('sleep',['30'],{detached:true,stdio:'ignore'});setInterval(()=>{},1e6)" & echo $! > ready.tmp; mv ready.tmp ready; wait`,
+      cwd: dir, shell: '/bin/sh', onUpdate: () => {}, onDone: (r) => resolve({ ...r }) });
+  });
+  await waitUntil(() => fs.existsSync(path.join(dir, 'ready')), 'the tree to start');
+  const group = (bang as unknown as { pty: { group(): number | null } }).pty.group() as number;
+  let tree: { pid: number }[] = [];
+  const t1 = Date.now() + 10_000;
+  while (Date.now() < t1 && (tree = await reaper.take(group)).length < 5) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(tree.length >= 5, 'the sh, the command, its sleep, node and node\'s own sleep');
+  for (const m of tree) process.kill(m.pid, 'SIGSTOP'); // the test's own processes
+  bang.kill();
+  const r = await done;
+  await reaper.settled();
+  assert.equal(r.interrupted, true);
+  for (const m of tree) assert.ok(gone(m.pid), `pid ${m.pid} is gone`);
 });
 
 test('bang: the cap counts code points, never splits a pair, and the cut line names the cap', async () => {

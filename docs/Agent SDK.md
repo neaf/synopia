@@ -19,6 +19,7 @@ What the CLI writes to disk is in [Claude Code transcripts](Claude%20Code%20tran
 | `resume`, `model`, `effort`, `allowedTools` | per session | |
 | `mcpServers` | `{synopia: <a fresh in-process server>}` | Synopia's tools for agents (below) |
 | `hooks` | `{Stop: [one callback]}` on a session's process (2026-11-30) | the scheduled tasks (below, "Scheduled tasks"); it returns `{}` |
+| `spawnClaudeCodeProcess` | `sdk.ts` `cliSpawner` (2026-11-30) | Synopia knows the CLI's pid, so it ends the CLI's whole tree ("Synopia starts the CLI" below) |
 | `title` | unset (2026-11-25) | the CLI writes it as a `custom-title` record, which Claude's titles never replace; a started session's title is seeded as its written title instead (`writer.ts` `seedTitle`) |
 
 Code: `sdk.ts` `buildOptions`. Test: `sdk.test.ts`.
@@ -29,6 +30,16 @@ Code: `sdk.ts` `buildOptions`. Test: `sdk.test.ts`.
 - Cause: `env` is the child's whole environment, not an overlay.
 - Workaround: always spread `process.env` first.
 - Code: `sdk.ts` `buildOptions`. Test: `sdk.test.ts`. Source: typings; SDK spike (removed from the repo).
+
+## Synopia starts the CLI
+
+A session's process is spawned by Synopia through the documented `Options.spawnClaudeCodeProcess` (2026-11-30), so the daemon has its pid and owns its tree (`reap.ts`, docs/macOS.md "Process trees", FR-PRC-01). The typings: the function gets `{command, args, cwd, env, signal}` and returns a `SpawnedProcess`, which a Node `ChildProcess` satisfies; `signal` is the SDK's own, aborted only after its stdin-EOF and about 2 s grace, so passing it to `spawn()` keeps the SDK's force-kill after the graceful chance. The menu and MCP probes, the writer's and the assessment's calls keep the SDK's own spawn (no Bash tool runs in them).
+
+Settled with one scripted check (2026-11-30, `/tmp/synopia-pg/cmd.mjs`, outside the repo; an idle query and one control call, no model call): `command` is the bundled CLI, the path `bundledCli()` resolves, and `args` is not empty. With a custom spawn the SDK never calls `Options.stderr`, as the typings' note on `SpawnedProcess` implies (it has no stderr), so `cliSpawner` pipes the child's stderr into the same `keepStderr` itself.
+
+What `cliSpawner` passes: `stdio: ['pipe', 'pipe', 'pipe']`, `detached: true` (the CLI leads its own process group, so a Ctrl-C in dev.sh's terminal reaches the daemon only, which ends each tree in order), and the SDK's `signal`. How the CLI places its Bash tool commands (each in its own session and group) is in [Claude Code terminals](Claude%20Code%20terminals.md#process-groups-of-a-sessions-process).
+
+`SessionProcess` ends its tree on each end Synopia asks for: `close()` (close, Stop All, a handover, the backend's SIGTERM, a terminal taking the session) takes the tree, ends it (SIGCONT to the stopped, SIGTERM leaves first, the CLI last) and calls the SDK's `close()`; the idle end (`end()`) takes the tree and continues what is stopped, so the CLI can act on its closed input, and ends what is left once the CLI exits. The scripted and fake queries never call `spawnClaudeCodeProcess`, so they have no tree. Code: `sdk.ts` `cliSpawner`, `SessionProcess.close`, `end`. Test: `reap.test.ts` ("real: …", a pretend CLI started through `spawnClaudeCodeProcess`).
 
 ## State events need an undocumented flag
 

@@ -144,7 +144,7 @@ export class Creds {
     const f = this.runningFor(sid);
     if (!f?.run) return { ok: false, error: 'No refresh command is running.' };
     this.log('creds.cancel', { sid });
-    f.run.kill();
+    f.run.stop();
     return { ok: true };
   }
 
@@ -159,7 +159,7 @@ export class Creds {
   }
 
   stop(): void {
-    for (const f of this.folders.values()) f.run?.kill();
+    for (const f of this.folders.values()) f.run?.stop();
   }
 
   private now(): number {
