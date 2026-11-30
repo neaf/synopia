@@ -228,7 +228,7 @@ Written atomically (temp file, then rename), 0600, at most once per second, only
   "status":   {"<sid>": {"status": "idle", "at": 0}},
   "ended":    {"<sid>": 0},
   "endedFailed": {"<sid>": true},
-  "written":  {"<sid>": {"title": "…", "now": "…", "at": 0, "history": [{"title": "…", "at": 0}]}},
+  "written":  {"<sid>": {"title": "…", "now": "…", "waiting": true, "at": 0, "history": [{"title": "…", "at": 0}]}},
   "settings": {"writerModel": "haiku", "assessModel": "sonnet", "model": "…"},
   "harness": {
     "assessed":  {"user|<project file path>": {"rules": "<sha256 of global.md>", "file": "<sha256 of the file>", "at": 0,

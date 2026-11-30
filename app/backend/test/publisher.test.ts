@@ -612,7 +612,7 @@ test('state: thinking, then running a command once the Bash step has run 3 s by 
   transcripts.stop(); publisher.stop();
 });
 
-test('state: a foreground subagent\'s command reaches the row; a background one leaves it idle, then your turn when it ended and Claude wrote (R8.2, 2026-11-27)', () => {
+test('state: a foreground subagent\'s command reaches the row; a background one leaves it waiting when the writer says so, then your turn when it ended and Claude wrote (R8.2, 2026-11-30)', () => {
   const id = 'aaaaaaaa-0000-4000-8000-0000000000d3';
   const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
   const tu = (uuid: string, s: number, tid: string, name: string, input: object) => line({ type: 'assistant', uuid, timestamp: ago(s), message: { role: 'assistant', content: [{ type: 'tool_use', id: tid, name, input }] } });
@@ -629,7 +629,7 @@ test('state: a foreground subagent\'s command reaches the row; a background one 
   const st = () => publisher.meta(id)!.state;
   assert.deepEqual([st().word, st().mark, st().command?.obj, st().command?.agent], ['Running a command', 'k_shell', 'Build the docs', 'Draft the release notes']);
   publisher.setStatus(id, 'idle', Date.now());
-  assert.deepEqual([st().command, st().mark], [null, 's_agent'], 'no command once the turn is over (its subagent still runs)');
+  assert.deepEqual([st().command, st().mark], [null, 'stopped'], 'no command once the turn is over (its subagent still runs; no writer answer: your turn)');
   transcripts.stop(); publisher.stop();
   // the main turn is over and a background subagent runs: idle, then its end leaves a report to read
   const id2 = 'aaaaaaaa-0000-4000-8000-0000000000d4';
@@ -640,12 +640,19 @@ test('state: a foreground subagent\'s command reaches the row; a background one 
   fs.mkdirSync(sub2, { recursive: true });
   fs.writeFileSync(path.join(sub2, 'agent-ffff0002.meta.json'), JSON.stringify({ agentType: 'general-purpose', description: 'Profile the resize step', toolUseId: 'toolu_bg', spawnDepth: 1 }));
   fs.writeFileSync(path.join(sub2, 'agent-ffff0002.jsonl'), line({ type: 'user', uuid: 'p-u1', isSidechain: true, timestamp: ago(29), message: { role: 'user', content: 'made-up' } }));
-  const r2 = setup(dir2);
+  // the writer's answer (state.json `written`): none yet, then you wait on what runs, then you can move it (2026-11-30)
+  let written: { title?: string; now?: string; waiting?: boolean } | undefined;
+  const r2 = reading(dir2, () => new Set(), { written: () => written });
   r2.transcripts.open(id2);
   r2.transcripts.poll();
   r2.publisher.setStatus(id2, 'idle', Date.now());
   const st2 = () => r2.publisher.meta(id2)!.state;
-  assert.deepEqual([st2().word, st2().tone, st2().mark, st2().light, st2().background], ['Idle, 1 running in the background', 'grey', 's_agent', 'amber', 1]);
+  assert.deepEqual([st2().word, st2().mark, st2().background], ['Your turn', 'stopped', 1], 'no answer from the writer yet: your turn');
+  written = { title: 'Profile the tests', now: 'Waiting for the profile', waiting: true };
+  assert.deepEqual([st2().word, st2().tone, st2().mark, st2().light, st2().background], ['Waiting', 'grey', 's_agent', 'amber', 1]);
+  written = { title: 'Profile the tests', now: 'Your turn: pick the next step' };
+  assert.deepEqual([st2().word, st2().mark, st2().background], ['Your turn', 'stopped', 1], 'the writer says you can move it forward');
+  written = { title: 'Profile the tests', now: 'Waiting for the profile', waiting: true };
   fs.appendFileSync(path.join(sub2, 'agent-ffff0002.jsonl'), line({ type: 'assistant', uuid: 'p-a1', isSidechain: true, timestamp: ago(1), message: { role: 'assistant', content: [{ type: 'text', text: 'The resize step takes 6 of the 9 minutes.' }] } }));
   r2.transcripts.poll();
   r2.transcripts.taskEnded(id2, 'toolu_bg', 'completed', 'Done', new Date().toISOString());

@@ -57,8 +57,8 @@ export type PublisherOptions = {
   recheckMs?: number;
   // How often a shown shell's output file is looked at for more (R7.2); 0 turns it off (tests).
   outputMs?: number;
-  // The title and Now line Claude wrote for a session (state.json `written`).
-  written?: (sid: string) => { title?: string; now?: string } | undefined;
+  // The title and Now line Claude wrote for a session, and whether you wait on what runs (state.json `written`).
+  written?: (sid: string) => { title?: string; now?: string; waiting?: boolean } | undefined;
   // settings.model: what a session with no choice and no model in its transcript starts with.
   defaultModel?: () => string | undefined;
   // Whether a subagent's deliverable was marked reviewed (state.json `reviewed`).
@@ -715,6 +715,7 @@ export class Publisher {
         interrupted: interruptedLast(t.items),
         command: this.commandOf(p, t),
         background: this.backgroundOf(t),
+        waiting: w?.waiting === true, // the writer's answer (R8.2, 2026-11-30)
         input: Boolean(p.shown?.bang()?.running && p.shown.bang()?.waiting),
         review: t.agents().filter((a) => a.finished && this.toReview(a)).length,
         // a status from Synopia's own process, not the transcript alone nor a terminal that holds it

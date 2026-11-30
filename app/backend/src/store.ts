@@ -59,7 +59,8 @@ export type State = {
   // That end was a process failure, so a tool left without a result reads as failed.
   endedFailed: Record<string, boolean>;
   // `history`: the titles the writer gave, oldest first (at most 50), for the transcript's title items.
-  written: Record<string, { title?: string; now?: string; at: number; history?: { title: string; at: number }[] }>;
+  // waiting: the writer's answer that the user waits on something running (writer.ts, R8.2, 2026-11-30)
+  written: Record<string, { title?: string; now?: string; waiting?: boolean; at: number; history?: { title: string; at: number }[] }>;
   settings: Settings;
   // The credential refresh command of each folder (creds.ts, 2026-11-26), keyed by its absolute path (the
   // session's git root, else its folder). creds.ts is its one owner.
@@ -170,6 +171,7 @@ export function normalize(raw: unknown): State {
     const w: State['written'][string] = { at: v.at };
     if (typeof v.title === 'string') w.title = v.title;
     if (typeof v.now === 'string') w.now = v.now;
+    if (v.waiting === true) w.waiting = true;
     if (v.history !== undefined) {
       w.history = Array.isArray(v.history) ? v.history.filter((h): h is { title: string; at: number } => isObj(h) && typeof h.title === 'string' && isNum(h.at)) : [];
     }

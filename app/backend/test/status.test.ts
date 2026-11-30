@@ -525,12 +525,15 @@ test('state: thinking while the main turn waits on the model, running a command 
   assert.equal(badgeOf(sessionState({ status: 'busy', at: 0 }, facts({ command }))), 0);
 });
 
-test('state: idle while background work runs or its report waits, your turn once nothing is left (R8.2, 2026-11-27)', () => {
-  const bg = (running: number, report = false) => ({ background: { running, report } });
-  assert.deepEqual(show('idle', bg(1)), ['amber', 'grey', 'Idle, 1 running in the background', 's_agent']);
-  assert.deepEqual(show('idle', bg(3)), ['amber', 'grey', 'Idle, 3 running in the background', 's_agent']);
+test('state: waiting while background work runs and the writer says you wait on it, else your turn (R8.2, 2026-11-30)', () => {
+  const bg = (running: number, report = false, waiting = true) => ({ background: { running, report }, waiting });
+  assert.deepEqual(show('idle', bg(1)), ['amber', 'grey', 'Waiting', 's_agent']);
+  assert.deepEqual(show('idle', bg(3)), ['amber', 'grey', 'Waiting', 's_agent']);
+  assert.deepEqual(show('idle', bg(2, false, false)), ['amber', 'amber', 'Your turn', 'stopped'], 'the writer says you can move it forward');
+  assert.deepEqual(show('idle', { background: { running: 2, report: false } }), ['amber', 'amber', 'Your turn', 'stopped'], 'no answer yet, or the call failed');
   assert.deepEqual(show('idle', bg(0, true)), ['amber', 'grey', 'Idle', 's_agent'], 'a finished job\'s report waits for Claude');
-  assert.deepEqual(show('idle', bg(0)), ['amber', 'amber', 'Your turn', 'stopped']);
+  assert.deepEqual(show('idle', bg(0)), ['amber', 'amber', 'Your turn', 'stopped'], 'nothing runs: your turn, whatever the writer says');
+  assert.equal(sessionState({ status: 'idle', at: 7 }, facts(bg(2, false, false))).background, 2, 'your turn keeps the count of what runs');
   const st = sessionState({ status: 'idle', at: 7 }, facts(bg(2)));
   assert.deepEqual([st.resting, st.background, st.stopped, st.needsYou, badgeOf(st)], [true, 2, false, null, 0]);
   assert.deepEqual(show('busy', bg(2)), ['green', 'green', 'Thinking', 'work'], 'a turn runs beside it');

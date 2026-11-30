@@ -46,7 +46,7 @@ function subLine(x, depth) {
   return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
 }
 /* the row's state words, as in the status storyboard: working ones without an age, the rest with one. A command that
-   runs has its timer, from its start (status.ts commandOf); idle with background work has no age (R8.2, 2026-11-27) */
+   runs has its timer, from its start (status.ts commandOf); resting ("Waiting", "Idle") has no age (R8.2, 2026-11-27) */
 function rowWord(s) {
   const st = s.state, d = st.detail, n = d.queued;
   if (st.light === "red") return `${esc(st.word)}, ${age(st.since)}`;

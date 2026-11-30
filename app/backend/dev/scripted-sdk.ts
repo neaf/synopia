@@ -74,7 +74,8 @@ export type Script = {
   about?: string;
   home?: string; // `~` for paths
   menu?: { commands: SlashCommand[]; models: ModelInfo[] };
-  writer?: { title: string; now: string }; // the writer's reply; without it every call fails
+  // the writer's reply; without it every call fails. Without `title`, the call keeps the session's current one.
+  writer?: { title?: string; now: string; waiting?: boolean };
   // the rules assessment's reply (assess.ts), after `ms` (default 0); its quotes must be in the fixture's files.
   // Without it every assessment fails.
   assess?: { reply: unknown; ms?: number };
@@ -505,13 +506,17 @@ function probe(env: Scripted, prompt: AsyncIterable<SDKUserMessage>, options: Op
   };
 }
 
-// The writer's one-shot call: the script's reply, else a failed result.
-function writer(env: Scripted): QueryLike {
+// The writer's one-shot call: the script's reply, else a failed result. A reply with no title keeps the
+// prompt's current one (writer.ts buildPrompt's "Current title:" line).
+function writer(env: Scripted, prompt: string | AsyncIterable<SDKUserMessage>): QueryLike {
   const w = env.script.writer;
   return {
     async *[Symbol.asyncIterator]() {
+      let text = typeof prompt === 'string' ? prompt : '';
+      if (typeof prompt !== 'string') for await (const m of prompt) text += textOf(m.message.content);
+      const title = w?.title ?? /^Current title: (.*)$/m.exec(text)?.[1] ?? '';
       yield (w
-        ? { type: 'result', subtype: 'success', is_error: false, result: JSON.stringify(w), session_id: '', uuid: randomUUID() }
+        ? { type: 'result', subtype: 'success', is_error: false, result: JSON.stringify({ ...w, title }), session_id: '', uuid: randomUUID() }
         : { type: 'result', subtype: 'error_during_execution', is_error: true, session_id: '', uuid: randomUUID() }) as unknown as SDKMessage;
     },
   };
@@ -561,7 +566,7 @@ export class Scripted {
     this.log = opts.log ?? nullLog;
     const query: QueryFn = (params) => {
       const o = params.options ?? {};
-      if (o.persistSession === false) return o.systemPrompt === ASSESS_PROMPT ? assessment(this) : writer(this);
+      if (o.persistSession === false) return o.systemPrompt === ASSESS_PROMPT ? assessment(this) : writer(this, params.prompt);
       if (!o.canUseTool) return probe(this, params.prompt, o);
       return new ScriptedSession(this, o, params.prompt);
     };

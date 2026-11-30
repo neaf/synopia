@@ -37,10 +37,13 @@
 // keeps the shell mark; and while the model, not a step, has the turn, `detail.phase` says what it does (Phase).
 // Background work (requirements R8.2, 2026-11-27; it replaces 2026-11-26's "your turn whatever runs in the
 // background"): with the main turn over and Claude's background work running (subagents, forks, background
-// shells, monitors), or a job that ended with a report Claude hasn't read yet, the session is idle: the still
-// agent mark and "Idle, N running in the background", grey, so only the sub-lines move. It becomes your turn
-// once the last job has ended and Claude wrote after that end (it handled the report), or at once when the job
-// was stopped (no report to read) (backgroundOf). A never-ending dev server keeps it idle. Motion means an
+// shells, monitors), or a job that ended with a report Claude hasn't read yet, the session rests. While work runs
+// (2026-11-30, the user: "is MY (as a person) progress blocked"; it replaces 2026-11-27's "Idle, N running in the
+// background"), the writer's answer decides (writer.ts `waiting`, StateFacts.waiting): "Waiting", the still agent
+// mark in grey, so only the sub-lines move, when the user can't move the topic forward until something running
+// comes back; else "Your turn". No answer yet, or a failed call: your turn. With nothing running and a report
+// unread, "Idle" in grey. It becomes your turn once the last job has ended and Claude wrote after that end (it
+// handled the report), or at once when the job was stopped (no report to read) (backgroundOf). Motion means an
 // agent is doing something: the arc turns only while the main turn runs.
 // A turn in another process (2026-11-23): with no process of Synopia's, a main turn the transcript
 // shows running (Transcript.turnRunning: a tool_use without a result, or a turn opened by a prompt
@@ -532,19 +535,20 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //   light    red: needs you (signed out too). green: a turn runs, interruptible (thinking, running a command,
 //            compacting, retrying, no updates), or the credentials are being refreshed. amber: your turn (idle,
 //            stopped, failed), idle with background work too.
-//   tone     the state word's colour: red for needs you, amber for retrying, grey for no updates and for idle
-//            with background work (2026-11-27), else the light.
-//   word     "Needs you", "Thinking" (2026-11-27, was "Working"), "Running a command", "Idle, N running in the
-//            background", "Your turn", "Stopped", "Failed", or the turn's phase ("No updates", "Retrying, attempt
+//   tone     the state word's colour: red for needs you, amber for retrying, grey for no updates and for resting
+//            (2026-11-27), else the light.
+//   word     "Needs you", "Thinking" (2026-11-27, was "Working"), "Running a command", "Waiting" (2026-11-30; it
+//            replaces "Idle, N running in the background"), "Idle" (a report unread), "Your turn", "Stopped", "Failed", or the turn's phase ("No updates", "Retrying, attempt
 //            4 of 10", "Compacting", "Refreshing credentials…"). "Needs you, sign-in expired": signed out
 //            (2026-11-26). "Needs you, a command waits for input": your `!` command waits for input (bang.ts, pty.ts
 //            InputWatch; R8.2, 2026-11-26).
 //   mark     the session mark's key (marks.js): `k_shell` while a command runs, `queued` over it with a message
-//            queued, `s_agent` (the still agent mark) while only background work runs (2026-11-27).
+//            queued, `s_agent` (the still agent mark) while resting (2026-11-27).
 //   command  the Bash step the main turn waits on, once it has run COMMAND_MS (commandOf): its start (ms), its
 //            description, and the foreground subagent that runs it; null otherwise.
 //   background  how many of Claude's background jobs run (backgroundOf), whatever the status.
-//   resting  idle with background work: the main turn is over, background work runs or its report waits.
+//   resting  the main turn is over and background work runs with the writer saying the user waits on it
+//            (2026-11-30), or a finished job's report waits.
 //   stopped  stopped by you: the status `stopped`, or your turn after an Esc Esc interrupt the
 //            transcript shows (the latest item is a `stop` interrupt marker, claude-jsonl.ts
 //            `Interrupt`; a turned-down tool is not one).
@@ -571,6 +575,7 @@ export type StateFacts = {
   input?: boolean; // your running `!` command waits for input (bang.ts BangRun.waiting)
   command?: Command | null; // the command the main turn waits on, past COMMAND_MS (commandOf)
   background?: { running: number; report: boolean }; // Claude's background work (backgroundOf)
+  waiting?: boolean; // the writer's answer: the user waits on something running to come back (writer.ts, 2026-11-30)
   review: number;
   driven: boolean;
 };
@@ -598,11 +603,11 @@ export function sessionState(e: { status: Status; at: number; detail?: StatusDet
   // a command runs: only while the main turn itself runs, with no phase of its own
   const command = light === 'green' && status === 'busy' ? f.command ?? null : null;
   const running = f.background?.running ?? 0;
-  // the main turn over, background work runs or its report waits: idle, not your turn (2026-11-27)
-  const resting = light === 'amber' && status === 'idle' && !stopped && (running > 0 || f.background?.report === true);
+  // the main turn over: background work runs and the writer says you wait on it (2026-11-30), or its report waits
+  const resting = light === 'amber' && status === 'idle' && !stopped && (running > 0 ? f.waiting === true : f.background?.report === true);
   const word = phase ? (status === 'retrying' ? retryWord(detail.retry) : phase.word) : light === 'red' ? (NEEDS_WORD[needsYou as Needs] ?? 'Needs you')
     : light === 'green' ? (command ? 'Running a command' : 'Thinking')
-      : resting ? (running ? `Idle, ${running} running in the background` : 'Idle')
+      : resting ? (running ? 'Waiting' : 'Idle')
         : status === 'failed' ? 'Failed' : stopped ? 'Stopped' : 'Your turn';
   const tone: Light | 'grey' = light === 'red' ? 'red' : status === 'retrying' ? 'amber' : status === 'stale' || resting ? 'grey' : light;
   // a message queued keeps the blue centre, while a command runs too (2026-11-27): the live line keeps the shell mark

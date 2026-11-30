@@ -1,5 +1,5 @@
 // The session states of R8.2 that status.ts wires (queued, compacting, retrying, sign-in expired,
-// no updates, idle with background work, running a command), on the states fixture's SDK script, and your turn after a
+// no updates, waiting on background work as the scripted writer answers, your turn before it does, running a command), on the states fixture's SDK script, and your turn after a
 // step auto mode blocked (2026-11-27: needs you comes only from the SDK): the sidebar's word and mark per row, the
 // transcript's last line, the sign-in expired status line (creds.mjs has the refresh), and the sidebar's sub-lines nested
 // as the panel's tree (R4.2, 2026-11-27). Writes states-<n>.png in the state folder.
@@ -19,15 +19,20 @@ const want = [
   ['c3c3', 'amber', /^Retrying, attempt 3 of 10, in \d+s$/, 'class="rl"', 'Rate limited (HTTP 429) · retrying in'],
   ['d4d4', 'red', /^Needs you, sign-in expired, \d+ min$/, 'class="bars"', null],
   ['e5e5', 'grey', /^No updates for 1[56] min$/, 'arc frozen', 'the session may be gone'],
-  // its main turn is over and its background subagents run: idle, the still agent mark, no live line; the panel's Main
-  // conversation card counts what runs, and only the sub-lines move (R8.2, 2026-11-27)
-  ['f6f6', 'grey', /^Idle, 2 running in the background$/, 'r="4.8"', false],
+  // its main turn is over and its background subagents run, and the scripted writer says the user waits on them:
+  // "Waiting", the still agent mark, no live line; the panel's Main conversation card counts what runs and says the same
+  // word, and only the sub-lines move (R8.2, 2026-11-30)
+  ['f6f6', 'grey', /^Waiting$/, 'r="4.8"', false],
   // the author's mix: a turned-down tool earlier, a subagent, a shell and a monitor running, and its main turn open in
   // another process with a foreground Bash waiting for days: running a command, the moving shell mark (2026-11-27)
   ['f7f7', 'green', /^Running a command, \d+h \d+m$/, 'class="bounce"', /^Running Bash\(Run the tests\) \d+h \d+m$/],
 ];
+// before the writer's first answer (20 s after the sessions open) f6f6 reads your turn: no answer is your turn (2026-11-30)
+const f6early = await row('f6f6');
+check('f6f6: before the writer answers, your turn with the still square', f6early?.state === 'amber' && /^Your turn, /.test(f6early?.word ?? '') && (f6early?.mark ?? '').includes('<rect'), JSON.stringify(f6early));
 let n = 0;
 for (const [p, state, word, mark, line] of want) {
+  if (p === 'f6f6') await c.until(`document.querySelector('.row[data-id^="f6f6"] .r-state')?.textContent.trim() === 'Waiting'`, 40000);
   const r = await row(p);
   check(`${p}: row state ${state}`, r?.state === state, JSON.stringify(r?.state));
   check(`${p}: row word`, word.test(r?.word ?? ''), JSON.stringify(r?.word));
@@ -37,7 +42,7 @@ for (const [p, state, word, mark, line] of want) {
     const f6 = await ev(`(() => { const r = document.querySelector('.row[data-id^="${p}"]'), moving = e => e ? e.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length : -1;
       return { live: !!document.querySelector('#log .liveln'), count: document.querySelector('.rail .main-row .m')?.textContent || '', word: document.querySelector('.rail .main-row .w')?.textContent || '', main: moving(document.querySelector('.rail .main-row > .ind')), side: moving(r.querySelector('.r-side')),
         subs: [...r.querySelectorAll('.r-agent[data-line^="a:"], .r-agent[data-line^="b:"]')].filter(l => !l.classList.contains('r-gone')).map(l => moving(l)) }; })()`);
-    check(`${p}: idle, with the count of what runs; the main mark still, the sub-lines moving; no live line`, !f6.live && f6.count === '2 running in the background' && f6.word === 'Idle' && f6.main === 0 && f6.side === 0
+    check(`${p}: waiting, with the count of what runs; the main mark still, the sub-lines moving; no live line`, !f6.live && f6.count === '2 running in the background' && f6.word === 'Waiting' &&f6.main === 0 && f6.side === 0
       && f6.subs.length > 0 && f6.subs.every(m => m > 0), JSON.stringify(f6));
     // a subagent's own subagent and monitor sit under it, one level deeper, in the panel's order (subagents, then monitors)
     const tree = await ev(`(() => { const r = document.querySelector('.row[data-id^="${p}"]');
@@ -65,7 +70,8 @@ for (const [p, state, word, mark, line] of want) {
   writeFileSync(`${stateDir}/states-${++n}.png`, Buffer.from(shot.result.data, 'base64'));
 }
 // a terminal session whose ended turn has a step auto mode blocked: your turn, not needs you (2026-11-27, the user: "Use it
-// only when we get the actual sdk flag like it was before."), and the step still says why (R8.2)
+// only when we get the actual sdk flag like it was before."), and the step still says why (R8.2). Nothing of it runs, so
+// the writer's "waiting" doesn't make it wait (2026-11-30)
 const blk = await row('a8a8');
 check('a8a8: row state amber', blk?.state === 'amber', JSON.stringify(blk?.state));
 check('a8a8: row word', /^Your turn, /.test(blk?.word ?? ''), JSON.stringify(blk?.word));

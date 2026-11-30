@@ -65,7 +65,7 @@ test('a subagent resumed by SendMessage runs again, its shell from the run befor
   const s = session();
   s.upTo('09:05:05'); // a SendMessage resumed the CSV check; the main turn is over
   s.transcripts.open(SID);
-  assert.deepEqual([s.running(), s.state().word, s.state().mark], [['rrrr0001'], 'Idle, 1 running in the background', 's_agent'], 'running in the background, its meta still says finished: idle (2026-11-27)');
+  assert.deepEqual([s.running(), s.state().word, s.state().mark], [['rrrr0001'], 'Your turn', 'stopped'], 'running in the background, its meta still says finished; no writer answer: your turn (2026-11-30)');
   assert.deepEqual([s.agent('rrrr0001').finished, s.agent('rrrr0001').stopped, s.agent('rrrr0001').waiting], [false, false, false]);
   const shell = () => s.main().background().find((b) => b.toolUseId === 'toolu_c2')!;
   assert.deepEqual([shell().status, shell().end], ['completed', '2026-11-24T09:02:00.000Z'], 'ended with the run before');

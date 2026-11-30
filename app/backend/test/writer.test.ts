@@ -66,9 +66,11 @@ test('prompt: at most 12,000 characters of transcript text, the newest kept', ()
   assert.ok(!p.includes('OLDEST'));
 });
 
-test('reply: JSON {title, now}, with prose or a fence around it; anything else is ignored', () => {
-  assert.deepEqual(parseReply('{"title":"A","now":"B"}'), { title: 'A', now: 'B' });
-  assert.deepEqual(parseReply('Here:\n```json\n{"title": "A", "now": "B"}\n```'), { title: 'A', now: 'B' });
+test('reply: JSON {title, now, waiting}, with prose or a fence around it; anything else is ignored', () => {
+  assert.deepEqual(parseReply('{"title":"A","now":"B"}'), { title: 'A', now: 'B', waiting: false });
+  assert.deepEqual(parseReply('Here:\n```json\n{"title": "A", "now": "B", "waiting": true}\n```'), { title: 'A', now: 'B', waiting: true });
+  assert.equal(parseReply('{"title":"A","now":"B","waiting":"yes"}')?.waiting, false, 'only true is waiting');
+  assert.match(SYSTEM_PROMPT, /"waiting"/);
   assert.equal(parseReply('Sure, the title is A.'), null);
   assert.equal(parseReply('{"title": "A"}'), null);
   assert.equal(parseReply('{"title": 3, "now": "B"}'), null);
@@ -125,6 +127,30 @@ test('debounce: several results in a row make one call, after the quiet period',
   // its own result never comes back: no second call
   await wait(100);
   assert.equal(q.calls.length, 1);
+  w.stop();
+  store.close();
+});
+
+test('waiting: the same call answers it, each write anew; a failed call drops it and keeps the text (R8.2, 2026-11-30)', async () => {
+  const dir = tmp('synopia-writer-');
+  const store = openStore(dir);
+  let reply = JSON.stringify({ title: 'Profile the tests', now: 'Waiting for the profile', waiting: true });
+  const q = writerFake(() => reply);
+  const { src, changed } = source(turns3);
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const write = async () => { w.turnEnded('s1'); await wait(40); };
+  await write();
+  assert.equal(store.state.written.s1.waiting, true);
+  assert.match(q.calls[0].prompt, /"waiting"/, 'asked in the same prompt');
+  reply = JSON.stringify({ title: 'Profile the tests', now: 'Your turn: pick the next step', waiting: false });
+  await write();
+  assert.equal(store.state.written.s1.waiting, undefined, 'recomputed: you can move it now');
+  reply = JSON.stringify({ title: 'Profile the tests', now: 'Waiting for the profile', waiting: true });
+  await write();
+  reply = 'I cannot do that.';
+  await write();
+  assert.deepEqual([store.state.written.s1.title, store.state.written.s1.now, store.state.written.s1.waiting], ['Profile the tests', 'Waiting for the profile', undefined], 'a failed call: no answer');
+  assert.deepEqual([q.calls.length, changed.length], [4, 4], 'one call per write, and the drop is sent');
   w.stop();
   store.close();
 });

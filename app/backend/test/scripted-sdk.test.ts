@@ -109,7 +109,7 @@ test('scripted: the states fixture plays one session per wired state, on the rea
     assert.deepEqual([blocked?.status, blocked?.light, blocked?.word, blocked?.mark, blocked?.needsYou], ['idle', 'amber', 'Your turn', 'stopped', null]);
     const all = every.filter((s) => s !== blocked);
     assert.deepEqual(all.map((s) => s.status), ['busy', 'compacting', 'retrying', 'signedout', 'stale', 'idle', 'busy'], 'f6f6: its main turn is over, its subagents run');
-    assert.deepEqual([all[5].word, all[5].tone, all[5].mark, all[5].resting], ['Idle, 2 running in the background', 'grey', 's_agent', true], 'f6f6: idle, not your turn (2026-11-27)');
+    assert.deepEqual([all[5].word, all[5].mark, all[5].resting, all[5].background], ['Your turn', 'stopped', false, 2], 'f6f6: no writer here, so no answer that you wait: your turn (2026-11-30)');
     // f6f6's "Rewrite the demo tests" started a subagent and a monitor of its own: they nest under it, not counted above
     const f6 = (publisher.sessions() as { id: string; agents: { id: string; parent?: string; running: boolean }[]; background: { toolUseId: string; agentId?: string; status: string }[] }[]).find((s) => s.id.startsWith('f6f6'))!;
     assert.deepEqual(f6.agents.filter((a) => a.parent).map((a) => [a.id, a.parent, a.running]), [['aaaa0007', 'aaaa0002', true]], 'a subagent\'s subagent names its parent');
@@ -245,7 +245,7 @@ test('scripted: listSessions lists the tree\'s transcripts; the writer gets the 
     const s1 = list.find((s) => s.sessionId === S1)!;
     assert.equal(s1.cwd, '/Users/fixture/dev/demo');
     assert.ok(s1.firstPrompt && s1.lastModified > 0);
-    const run = async (reply?: { title: string; now: string }) => {
+    const run = async (reply?: { title?: string; now: string; waiting?: boolean }) => {
       (scripted.script as Script).writer = reply;
       const w = new Writer({ store, stateDir: root, debounceMs: 0, sdk: scripted.sdk, source: { title: () => 'T', turns: () => [{ you: 'a', claude: 'b' }], resolve: (x) => x, changed: () => {} } });
       w.turnEnded(S1);
@@ -255,6 +255,10 @@ test('scripted: listSessions lists the tree\'s transcripts; the writer gets the 
     };
     assert.equal(await run(), undefined, 'no reply: the call failed, nothing written');
     assert.equal((await run({ title: 'Scripted title', now: 'Your turn' }))?.title, 'Scripted title');
+    // the scripted writer answers that you wait, keeping the current title when its reply has none (2026-11-30)
+    const waits = await run({ now: 'Waiting for the helper', waiting: true });
+    assert.deepEqual([waits?.title, waits?.waiting], ['T', true]);
+    assert.equal((await run())?.waiting, undefined, 'a failed call drops the answer: your turn');
   } finally { stop(); }
 });
 

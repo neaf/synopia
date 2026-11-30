@@ -71,6 +71,7 @@
   .row[data-state="red"] .r-state { color: var(--red); }
   .row[data-state="amber"] .r-state { color: var(--amber); }
   .row[data-state="green"] .r-state { color: var(--green); }
+  .row[data-state="grey"] .r-state { color: var(--ink-3); }
   .r-now { font-size: 11px; color: var(--ink-3); line-height: 1.35; }
   .r-drift { font-size: 11px; color: var(--amber); line-height: 1.35; }
   .r-agent { font-size: 10.5px; color: var(--ink-3); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -566,6 +567,7 @@
   .side .row[data-state="red"] .r-state { color: #FF7B72; }
   .side .row[data-state="amber"] .r-state { color: #E3B341; }
   .side .row[data-state="green"] .r-state { color: #56D364; }
+  .side .row[data-state="grey"] .r-state { color: #8C959F; }
   .side .row .r-drift { color: #E3B341; }
   .side .row .r-agent { color: #9198A1; }
   .side .r-review { color: #58A6FF !important; }
@@ -634,7 +636,7 @@
   .main-row { box-shadow: none; }
   .main-row[data-state="green"] { background: #E6F6EA; }
   .main-row[data-state="red"] { background: #FFEBE9; }
-  .main-row[data-state="amber"] { background: var(--sub); }
+  .main-row[data-state="amber"], .main-row[data-state="grey"] { background: var(--sub); }
   .main-row[aria-current="true"][data-state="green"] { box-shadow: inset 3px 0 0 var(--green); }
   .main-row[aria-current="true"][data-state="red"] { box-shadow: inset 3px 0 0 var(--red); }
   .main-row[aria-current="true"][data-state="amber"] { box-shadow: inset 3px 0 0 var(--ink-3); }
@@ -831,8 +833,10 @@ function pending(s) {
   if (last?.k === "ask" && last.state === "pending") return "question";
   return null;
 }
-const stateOf = s => pending(s) ? "red" : (STATE_OF[s.status] || "amber");
-const WORD = { red: "Needs you", amber: "Your turn", green: "Working" };
+/* grey, "Waiting" (R8.2, 2026-11-30, the user: "is MY (as a person) progress blocked"): the turn is over, background work
+   runs, and the writer says you can't move it forward until that work comes back (`s.waiting`); else your turn */
+const stateOf = s => pending(s) ? "red" : s.status === "idle" && s.waiting && bgRunning(s) ? "grey" : (STATE_OF[s.status] || "amber");
+const WORD = { red: "Needs you", amber: "Your turn", green: "Working", grey: "Waiting" };
 let current = (location.hash && data.find(s => s.id.startsWith(location.hash.slice(1)))?.id) || (data.find(s => s.status === "waiting") || data.find(s => s.status === "idle") || data[0])?.id;
 const attachments = [];
 
@@ -933,7 +937,7 @@ function rowHTML(s) {
   return `<button class="row" data-id="${s.id}" data-state="${st}" aria-current="${s.id === current}">
     <span class="r-main">
       <span class="r-title">${esc(s.title)}</span>
-      <span class="r-state">${st === "green" ? WORD.green : `${WORD[st]}, ${dur(s.statusAt)}`}</span>
+      <span class="r-state">${st === "green" || st === "grey" ? WORD[st] : `${WORD[st]}, ${dur(s.statusAt)}`}</span>
       <span class="r-now">${esc(s.now)}</span>
       ${s.drift ? `<span class="r-drift">${esc(s.drift)}</span>` : ""}
       ${sideLines(s)}
@@ -1233,7 +1237,8 @@ function sessionMarkKey(s) {
   const st = stateOf(s);
   if (st === "red") return "pause";
   if (st === "green") return "work";
-  return "stopped"; // your turn: Claude stopped and waits for you (grey square), whether or not background work runs
+  if (st === "grey") return "s_agent"; // waiting: the main agent's still mark, only the sub-lines move
+  return "stopped"; // your turn: Claude stopped and waits for you (grey square), also while background work you needn't wait on runs
 }
 const sessionMark = s => ind(sessionMarkKey(s));
 const kindKey = x => x.agent ? (x.agent.fork ? "fork" : "sub") : x.bg ? (x.bg.kind === "monitor" ? "mon" : "shell") : "sub";
@@ -1404,6 +1409,7 @@ function statusLine(s) {
     const why = { plan: "Claude wrote a plan and is waiting for your approval", question: "Claude is asking you something" }[pending(s)] || "Claude is waiting for a permission";
     return `<div class="status" data-state="red"><b>${ind("pause")} Needs you</b><span>${why}, for ${dur(s.statusAt)}</span></div>`;
   }
+  if (st === "grey") return `<div class="status" data-state="grey"><b>${sessionMark(s)} Waiting</b><span>On Claude's background work</span></div>`;
   return `<div class="status" data-state="amber"><b>${sessionMark(s)} ${interrupted(s) ? "Stopped" : "Your turn"}</b><span>${interrupted(s) ? "You interrupted it" : `Claude finished ${dur(s.statusAt)} ago`}${bgRunning(s) ? ", background work still running" : ""}</span></div>`;
 }
 function renderConv() {
