@@ -144,6 +144,12 @@ A job started with `&` from a Bash call has the call's shell as parent while the
 - Why an allow-list: `.py` opens in the Python Launcher, which runs it; `.fileloc`, `.jar`, `.webloc`, `.mobileconfig` and `.prefPane` can run or install something. Shell and AppleScript files and names without an extension are left out too.
 - Code: `open.ts` 1-20. Test: `open.test.ts` 42-62.
 
+## Scaling images: `/usr/bin/sips`
+
+- The log's thumbnails (2026-11-30, FR-RES-10): `sips -s format <png|jpeg> --resampleHeight 240 <in> --out <out>`, both files in a temp folder of its own, 10 s at most, through `execFile`. The flags are the man page's. The width follows the height, the shape kept (400 x 600 gives 160 x 240).
+- sips reads by the bytes, not the name: a PNG named `in.jpg` scales, and `-s format jpeg` writes a JPEG. A file it can't read exits nonzero: the image then goes as it is. WebP comes out a PNG; a GIF is never given to it (it may move).
+- Code: `thumbs.ts` `sipsShrink`. Test: `thumbs.test.ts` (the last test runs the real sips).
+
 ## bat
 
 - Called as `bat --no-config --color=always --theme=<theme> --style=plain --paging=never --wrap=never [--line-range=:5000] --file-name=<base> -` with the text on stdin; languages from `bat --no-config --list-languages --color=never` once at start. Code: `preview.ts` `batArgs`, `loadBat` (227, 239-242). Test: `preview.test.ts` 124-135.

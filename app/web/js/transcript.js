@@ -2,7 +2,7 @@
    Claude Code CLI shows a conversation: prompts, Claude's text, tool steps and runs, subagent waves and
    reports, files changed, the turn's "Worked for" line, the live line, queued and held messages, `!`
    commands. renderLog patches the blocks by key, so open steps, diffs and folds stay as they are. */
-import { store, current, view, cur, isViewed, selectView, requestsOf, waitingOf, queuedOf, mounted, setMounted, nowish, agentsOf, agentById, agentMs, ownBg, bgById } from "./state.js";
+import { store, current, view, cur, isViewed, selectView, requestsOf, waitingOf, queuedOf, mounted, setMounted, nowish, agentsOf, agentById, agentMs, ownBg, bgById, keepOnly } from "./state.js";
 import { request, act } from "./connection.js";
 import * as ui from "./ui-state.js";
 import { openSteps } from "./ui-state.js";
@@ -10,7 +10,7 @@ import { esc, lineHTML, markAt, took, hhmm, day, live, age, until, still, bytes 
 import { md, parseAnswers, parseNotes, linkText } from "./md.js";
 import { ind, kind } from "./marks.js";
 import { bgOf, bgState, renderRail } from "./rail.js";
-import { shownBg, bgHeaderHTML, titleWithCrumb, bgLogEntries, loadEarlierOutput, syncRunDock, runDockHTML, typesTo, applyStepOutput } from "./bg-view.js";
+import { shownBg, bgHeaderHTML, titleWithCrumb, bgLogEntries, loadEarlierOutput, syncRunDock, runDockHTML, typesTo, applyStepOutput, leaveRuns } from "./bg-view.js";
 import { ownRowHTML, ownRun } from "./runs.js";
 import { thumbsHTML } from "./images.js";
 import { previewClick } from "./preview.js";
@@ -526,6 +526,10 @@ export function renderConv() {
   const key = `${s.id}|${view || ""}`;
   if (mounted !== key) {
     ui.leave(); // the draft of the view going away is kept (ui-state.js)
+    /* the page holds what is on screen, not every view it showed (2026-11-30): the other conversations' items
+       (state.js keepOnly), the runs' output and terminal (bg-view.js leaveRuns), other sessions' whole results */
+    keepOnly(s.id, view); leaveRuns(s.id, view);
+    for (const k of fullOut.keys()) if (!k.startsWith(`${s.id}|`)) fullOut.delete(k);
     setMounted(key);
     /* one panel from the title down (R5): the header, the log, and the box as its last row, under a 1px line */
     conv.innerHTML = `

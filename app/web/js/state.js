@@ -1,6 +1,6 @@
 /* State: the page's one store, filled from the server's messages (main.js hands each one here). A session:
    {id, title, now, cwd, prs, state, model, effort, items, total, agents, background, stream}; `items` hold
-   only the viewed conversation. `state` is the backend's (status.ts sessionState): status, since, detail,
+   only the viewed conversation (keepOnly empties the rest). `state` is the backend's (status.ts sessionState): status, since, detail,
    light, tone, word, mark, stopped, needsYou, review, driven. The page decides no status itself.
    This module is the only writer of `current` (the session shown) and `view` (the subagent, or the background
    shell or monitor by its tool use id, shown in it; null for the main conversation): everything else calls select() or selectView(). `mounted` is the
@@ -167,6 +167,18 @@ export function applyItems(m) {
   } else upsertById(target.items, m.upsert);
   target.total = m.total;
   return target;
+}
+/* A view went on screen (transcript.js renderConv, 2026-11-30, the web view held 1.1 GB after a day): the items of
+   every conversation not in view go, so the page holds one session's transcript, not every one it showed. What a
+   sidebar row draws stays (meta, state, agents, background, `total`); coming back asks for the items again, from the
+   oldest it had loaded (ui-state.js `from`), and shows nothing until they come (ui-state.js `holding`). The session in
+   view keeps its main conversation's items while one of its subagents or shells is shown: a foreground Bash step's
+   shell view is its item (stepBg), and back on the main conversation its log stays until the reset. */
+export function keepOnly(sid, agent) {
+  for (const s of store.sessions.values()) {
+    if (s.id !== sid && s.items.length) s.items = [];
+    for (const a of s.agents) if ((s.id !== sid || a.id !== agent) && a.items?.length) a.items = [];
+  }
 }
 export function applyAgents(m) {
   const s = store.sessions.get(m.sid); if (!s) return null;

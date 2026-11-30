@@ -11,10 +11,17 @@ import { FitAddon } from "../vendor/xterm/addon-fit.js";
 import { findIn } from "./preview.js";
 
 const KEEP = 1024 * 1024; // the raw characters kept per run; the backend keeps the last 512 KB of a pty's
+/* lines, about 2.4 KB each at 200 columns; one terminal at a time, disposed when its view leaves (keepStream). Not
+   less: earlier output loads into it, and the rail check's 6,000-line output must fit, its first line too. */
 const SCROLLBACK = 10_000;
 /* id -> { data, eol }: what the page has of a run's raw stream; `eol`: its line ends are bare LF (a file,
-   not a terminal) */
+   not a terminal). Only the run in view's (keepStream): another view's stream comes again whole when it is shown. */
 const streams = new Map();
+/* a view went on screen (bg-view.js leaveRuns): the terminal goes, and every stream but that view's run's */
+export function keepStream(id) {
+  unmountTerm();
+  for (const k of streams.keys()) if (k !== id) streams.delete(k);
+}
 let shown = null; // { id, box, term, fit, writable, ro, onKeys, onSize, size }
 
 /* the ANSI colours, on each palette: GitHub's, as the rest of the page's */

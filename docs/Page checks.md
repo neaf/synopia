@@ -7,7 +7,7 @@ How Synopia's automated checks run, and the browser and test-runner facts they d
 | Command | Runs |
 |---|---|
 | `app/check.sh` | backend unit tests, `swiftc -typecheck` of the shell, `node --check` of every page script and the page unit tests (`node --test app/web/test/*.test.js`); one pass or fail line each |
-| `app/check.sh --page` | the above, then `run.sh all` (35 suites); four pass lines |
+| `app/check.sh --page` | the above, then `run.sh all` (36 suites); four pass lines |
 | `app/web/dev/cdp/run.sh <suite>` | one page suite; the list and what each covers is at the top of `run.sh` |
 | `app/web/dev/cdp/run.sh all` | every suite, 4 at a time (`SYNOPIA_CDP_JOBS`), a table of suite and result in suite order, failures under it; each suite's full output stays in the folder it prints |
 | `SYNOPIA_CDP_THEME=dark app/web/dev/cdp/run.sh <suite>` | the suite with the system appearance dark |
@@ -105,6 +105,23 @@ Two `run.sh all` at once pass, but `tween` and `motion` sample animation frames,
 - A key to the program: focus it with `i` (`term().focused`), then `c.key()` or `Input.insertText`; it goes out as `termInput`, which `spy()`/`sent('termInput')` show. Ctrl-C is `c.key('c', { code: 'KeyC', vk: 67, ctrl: true })`. Enter goes as `"\r"`.
 - A resize: `Emulation.setDeviceMetricsOverride` shrinks the page; the terminal refits and the pty gets SIGWINCH (`bang` reads `stty size` from a WINCH trap). Clear the override after.
 - `bang` covers the terminal: a `read` prompt gets typed keys and Backspace, Esc to normal mode then Esc to the program as ESC (a raw one-byte read), Ctrl-C interrupts, resizing changes `stty size`, red drawn in the light and dark palettes (the theme switch). `creds` types into the refresh's terminal; `rail` reads Claude's shells and monitors there, and g/G on its scrollback.
+
+### Memory over a long run
+
+The `memory` suite (2026-11-30, FR-RES-10) drives a day in about a minute: 6 sessions of 1,200 items (Bash results, tables, code, a 2560 x 1640 screenshot every 40 items, 60 background shells of 1,500 output lines each, a 300-item subagent), 10 cycles over all 6. A visit opens the session from the sidebar (two earlier pages the first time), its subagent and back, another shell's terminal from Past each cycle and back, a 4,000-line "Show all" result (injected `toolOutput`), ⌘F, and leaves it mid-way; the next visit must land on the same block within 1 px with one range ever shown.
+
+- Measure after a forced GC: `HeapProfiler.collectGarbage` three times, then `Runtime.getHeapUsage` `usedSize` and `Memory.getDOMCounters`. `performance.memory` is coarse (bucketed) and includes garbage.
+- The JS heap is not the process. The renderer's resident memory is read with `ps -o rss` of the browser's `--type=renderer` children (the browser is the one listening on `SYNOPIA_CHROME_PORT`). `SYNOPIA_MEMORY_DUMP=1` prints Chrome's memory-infra dump by allocator (`Tracing.requestMemoryDump` with `disabled-by-default-memory-infra`), which is what showed the decoded images: `cc/image_memory`. `SYNOPIA_MEMORY_LOG=1` prints each cycle.
+- `blink_gc` keeps the pages its sweeps freed (its `allocated_objects` was 24 MB of 170 MB), so the renderer's RSS wanders by 100 MB between cycles with the DOM the same size: the check bounds the JS heap, the nodes and the listeners, not RSS.
+
+Measured on 2026-11-30 (chrome-headless-shell, this Mac), JS heap after GC, cycle 2 then cycle 10, and the renderer's RSS at cycle 10:
+
+| | heap, cycle 2 | heap, cycle 10 | renderer RSS, cycle 10 | listeners |
+|---|---|---|---|---|
+| before: every session's items, each shell's output and stream, whole results kept; the last terminal left mounted; full-size thumbnails | 20.0 MB | 63.8 MB (+5.5 MB a cycle) | 683 MB, 322 MB of it decoded images | 117 |
+| after (FR-RES-10) | 8.2 MB | 8.5 MB | 508 MB, no decoded image over 2 MB | 82 |
+
+The check: under 16 MB at every cycle, cycle 10 within 10 % of cycle 2, nodes within 5 %, listeners not more, Past drawing 50 of 61 lines, and no session but the one in view holding items.
 
 ## Writing a check
 

@@ -67,6 +67,13 @@ WKWebView shows no `alert()` or `confirm()` itself: without a `WKUIDelegate` `ru
 - Workaround: the moving part of each mark is an `<svg>` of its own, stacked on the still part in the same 1em box (`.ind > *` share one grid cell), with the animation on that `<svg>` element. The shell's underscore moves about its left end, `transform-origin: 53.333% 79.167%` of the 12-unit box, and its 2.44-unit step is `.2033em`. The look is the same. Also the 1 s ticker writes a span only when its text changes, so a still page mutates nothing.
 - Code: `marks.js` `MOVE`, `app.css` `.ind .rot`, `.ind .bounce`, `main.js` the ticker's `put`. Test: the `resources` page check (every running mark animated as a box; nothing but changed ticking spans mutates over 3 s idle; main-thread work under 50 ms a second).
 
+### Quirk: the web view's memory grows with what it has shown
+
+- Symptom: the WebContent process held 1,150 MB (`footprint`) after about 2 hours with 6 sessions open, about 300 MB fresh in the morning; the backend held 174 MB (2026-11-30).
+- Cause: the page kept every conversation's items, every shell's output and raw stream and every whole step result it had shown, and the last shell view's terminal stayed mounted on its detached box; and an `<img>` decodes at the image's size, not its box's, so each Retina screenshot in a log is 16 MB of pixels for a 58 px thumbnail. In chrome-headless-shell the same run grew the JS heap 5.5 MB a cycle and held 322 MB of decoded images (the `memory` page check, [Page checks](Page%20checks.md#memory-over-a-long-run)).
+- Workaround: the page holds the view on screen only (`state.js` `keepOnly`, `bg-view.js` `leaveRuns`, `term.js` `keepStream`), and a view coming back asks for its items again; log thumbnails come scaled from the backend (`thumbs.ts`) and load lazily. FR-RES-10.
+- The WebKit numbers after the change are `unverified`: the checks never launch the app. Measure with `footprint <WebContent pid>` after a day.
+
 ### Quirk: a re-render loses open state
 
 - Symptom: open `<details>` and expanded diffs close on every update.

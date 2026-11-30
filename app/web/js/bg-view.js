@@ -15,11 +15,20 @@ import { request, send } from "./connection.js";
 import { esc, lineHTML, markAt, live, took, hhmm } from "./format.js";
 import { ind } from "./marks.js";
 import { bgState } from "./runs.js";
-import { feed, mountTerm, unmountTerm, termOn, focusTerm, sendKeys, scrollTerm, termTop, termEnd } from "./term.js";
+import { feed, mountTerm, unmountTerm, keepStream, termOn, focusTerm, sendKeys, scrollTerm, termTop, termEnd } from "./term.js";
 
 /* "<sid>|<tool use id>" -> { text, from, to, total, lost }: the part of the output the page has, [from, to)
-   of total (bytes for a shell, events for a monitor) */
+   of total (bytes for a shell, events for a monitor). Only the view on screen's (leaveRuns). */
 const outs = new Map();
+/* A view went on screen (transcript.js renderConv, 2026-11-30): the terminal of the one that left is disposed, and
+   what the page held of other runs goes: their output, raw streams, whole step results of other sessions. Coming
+   back asks for the output again from where the page's had begun (ui-state.js `from`), as one reset. */
+export function leaveRuns(sid, bg) {
+  const key = `${sid}|${bg || ""}`;
+  for (const k of outs.keys()) if (k !== key) outs.delete(k);
+  for (const k of stepFull.keys()) if (!k.startsWith(`${sid}|`)) stepFull.delete(k);
+  keepStream(bg || null);
+}
 let earlierAsked = null; // "<sid>|<bg>|<before>" until its reply, so a second click sends nothing
 
 /* the shell or monitor on screen, or null */

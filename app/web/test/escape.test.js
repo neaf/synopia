@@ -65,7 +65,7 @@ test("image thumbnails: a hostile ref, size or session stays inside its attribut
   const html = thumbsHTML([{ ref: BAD, mediaType: BAD, w: `1;background:url(${BAD})`, h: 2 }, { ref: "u1:0", w: 400, h: 100 }], BAD, BAD);
   assert.ok(!html.includes('"/onmouseover') && !html.includes(`'`), html);
   assert.equal((html.match(/<img /g) || []).length, 2, "one img per thumbnail, nothing more");
-  for (const [, src] of html.matchAll(/ src="([^"]*)"/g)) assert.ok(/^\/api\/image\?token=t&amp;sid=[^"<>'&]*(&#39;)?&amp;agent=[^"<>'&]*(&#39;)?&amp;ref=[^"<>'&]*(&#39;)?$/.test(src), src);
+  for (const [, src] of html.matchAll(/ src="([^"]*)"/g)) assert.ok(/^\/api\/image\?token=t&amp;sid=[^"<>'&]*(&#39;)?&amp;agent=[^"<>'&]*(&#39;)?&amp;ref=[^"<>'&]*(&#39;)?(&amp;thumb=1)?$/.test(src), src); // a sized one: the log's thumbnail (thumbs.ts)
   assert.ok(!html.includes("background:url"), "a size that is not a number is dropped");
   assert.ok(html.includes('style="--iw:400;--ih:100"'));
 });

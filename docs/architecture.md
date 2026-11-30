@@ -80,6 +80,7 @@ Rules the design keeps:
 | `open.ts` | `/usr/bin/open` via argv: allow-list, reveal otherwise, http/https URLs only. |
 | `preview.ts` | File preview: plan (text vs open), caps, ANSI to escaped HTML, and the bat call (the bat adapter: flags, themes, language list). |
 | `file-refs.ts` | Paths named in replies (R5.9, 2026-11-25): `resolvePaths` against the session's folder and home, one stat each (there or not, file or folder; protected folders skipped as in `folders.ts`); the viewer's image of a file it answered for that session (`/api/image` ref `file:<abs>`: image name and bytes, 20 MB at most). Opening goes through `preview` and `open`. |
+| `thumbs.ts` | The log's thumbnails (R5.12b, 2026-11-30): `/api/image` with `thumb=1` (`server.ts` passes it, `main.ts` wraps every image source), an image taller than 240 px scaled to that height by macOS `sips` (`--resampleHeight`, `-s format`; the sips adapter), one run at a time, kept by the image's hash within 16 MB; a GIF, a small image or a failed run goes as it is. |
 | `login-env.ts` | Login shell environment merge once at start, allow-list, fallback PATH. |
 | `paths.ts` | Display paths (`~`, `/tmp`) with left boundaries; also the absolute path used as cache key (display strings are never keys); `isDir`. |
 | `log.ts` | `backend.log` event lines with quoted, capped values. |
@@ -97,7 +98,7 @@ Dev and test only (not loaded in production):
 |---|---|
 | `js/protocol.js` | The shared message schema: protocol version, every message type and its fields, the validator, action types that need an ack, the image limits. Imported by the page and by `router.ts`/`publisher.ts`/`sdk.ts`. DOM-free. |
 | `js/connection.js` | The WebSocket: auth, reconnect backoff, version check (another version: "Updating…", reload once for a newer one, else wait), frame validation, `send()` that returns false when down, actions with ids awaiting `ack`, `request()` for read frames, refusal toast while disconnected (Q9). |
-| `js/state.js` | The one page store: applies server messages (the `creds` frames too), holds current session and view (`select`, `selectView` are the only writers), the ticker's `nowish`, exposes server-derived fields only. `bgAll`: a session's runs for the panel and the shell view, as one shape (Claude's background entries, its foreground Bash steps `stepBg`, your `!` runs `ownBg`, the refresh `credsBg`). |
+| `js/state.js` | The one page store: applies server messages (the `creds` frames too), holds current session and view (`select`, `selectView` are the only writers), the ticker's `nowish`, exposes server-derived fields only. It holds the items of the view on screen only (`keepOnly`, 2026-11-30): the session in view's main conversation and the view's own; every other session keeps what its sidebar row draws. `bgAll`: a session's runs for the panel and the shell view, as one shape (Claude's background entries, its foreground Bash steps `stepBg`, your `!` runs `ownBg`, the refresh `credsBg`). |
 | `js/ui-state.js` | Restore of exactly what was on screen (R3.9): collect, debounce, patch, apply hello, scroll anchors; hooks `useLog`, `useBox`, `useCards` so it imports no view module. |
 | `js/main.js` | Entry: wires modules and hooks, the message dispatch, the 1 s ticker, start. |
 | `js/test-api.js` | `window.__synopia`: read-only state getters, ready signal, sent-frame spy, message injection. The page checks use only this plus the DOM. |
@@ -302,6 +303,8 @@ Suites use `window.__synopia` (state getters, `ready()`, `spy()`/`sent()`, `inje
 | The process trees Synopia started (2026-11-30): their live roots, the ends in flight | `reap.ts` (`reaper`, in memory; a session's CLI pid is `sdk.ts` `SessionProcess`'s, a pty's group `pty.ts`'s) | `daemon.ts` waits on `settled` and calls `endAllSync`; `orphans.ts` ends a previous backend's through it |
 | A run waits for input; when a run's card shows | `pty.ts` `InputWatch`; `runs.ts` `cardAt` (your runs and the refresh) | `bang.ts`, `creds.ts` send them; the page compares `cardAt` with its clock |
 | UI state | `ui-state.ts` (backend) | page `ui-state.js` collects and applies |
+| What the page holds of the views (2026-11-30, the web view held 1.1 GB after a day): items, a run's output and raw stream, its terminal, whole step results | the view on screen only: `transcript.js` `renderConv` drops the rest as a view mounts (`state.js` `keepOnly`, `bg-view.js` `leaveRuns`, `term.js` `keepStream`, its own `fullOut`) | the backend (`transcripts.ts`, `task-output.ts`, `terms.ts`) has them; a view coming back asks with `from` (`ui-state.js`) and shows nothing until the reset |
+| The log's thumbnails, scaled | `thumbs.ts` (in memory, by hash, 16 MB) | page `images.js` asks with `thumb=1`; the viewer loads the image itself |
 | Theme | backend `ui.theme` | localStorage first-paint copy |
 | Reviewed marks | `store.ts` `ReviewedMarks` via router: only a subagent an open session has, the 1000 newest kept, not pruned with closed sessions (a closed session can be reopened) | page via `agents[].review` |
 | Model and effort choice | `session.ts` resolver (one), used for header and process | |
@@ -427,7 +430,7 @@ Facts the documented surface leaves open are settled by one scripted check and r
 | FR-VIEW-12 | transcript.ts, cards.ts |
 | FR-VIEW-13 | transcript.js, publisher.ts, state.js |
 | FR-VIEW-14 | publisher.ts, transcripts.ts, transcript.js |
-| FR-VIEW-15 | transcript.ts, transcripts.ts, images.js |
+| FR-VIEW-15 | transcript.ts, transcripts.ts, images.js, thumbs.ts |
 | FR-VIEW-16 | images.js |
 | FR-VIEW-17 | session.ts, publisher.ts |
 | FR-VIEW-18 | tail.ts, transcripts.ts |
@@ -472,6 +475,7 @@ Facts the documented surface leaves open are settled by one scripted check and r
 | FR-RES-07 | resources.ts (`frame`), publisher.ts, protocol.js, state.js (`memory`), mem-line.js, main.js, index.html, app.css |
 | FR-RES-08 | resources.ts (`walk`, `prioritise`), macos.ts (`setBackground`) |
 | FR-RES-09 | marks.js (`MOVE`, `addsMark`), app.css, main.js (the ticker) |
+| FR-RES-10 | state.js (`keepOnly`), transcript.js (`renderConv`, `fullOut`), bg-view.js (`leaveRuns`), term.js (`keepStream`), images.js, thumbs.ts, server.ts, main.ts, rail.js (`pastShown`) |
 | FR-STAT-01 | marks.js, tween.js, app.css |
 | FR-STAT-02 | status.ts (`commandOf`, `backgroundOf`), claude-jsonl.ts, transcript.ts, publisher.ts (`commandOf`, `backgroundOf`), bang.ts, pty.ts |
 | FR-STAT-03 | marks.js |

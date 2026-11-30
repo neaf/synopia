@@ -65,6 +65,12 @@ export const mainTree = s => itemsOf(s).tree;
 /* a scheduled task's line: the clock, its prompt's first line, "scheduled" and its schedule in words. No timer and
    nothing to open: it is a plan, not work (2026-11-30) */
 const cronHTML = x => `<div class="kid" data-line="${esc(x.key)}"><i class="tg"></i><div class="card kc-cron sched" title="${esc(x.cron.schedule)}">${ind("s_cron")}<span class="n">${esc(x.name)}</span><span class="m"><span class="kw">${esc(KG.cron[0])}</span>, ${esc(x.when)}</span><span class="d"></span></div></div>`;
+/* Past draws its newest PAST lines (2026-11-30): the panel is rebuilt on each change, and a long day's Past grew
+   without end. The one on screen stays, however old; an older one opens from its step in the transcript, and the
+   count says how many there are. */
+const PAST = 50;
+const pastShown = (list, A, B) => list.length <= PAST ? list
+  : list.filter((x, i) => i < PAST || (A && x.agent && x.agent.id === A.id) || (B && x.bg && x.bg.toolUseId === B.toolUseId));
 /* No Stop row (author, 2026-11-24): it moved the panel when switching subagents. A key comes when it's
    needed; until then a runaway background task ends with its session. */
 /* A: the subagent shown, B: the shell or monitor shown (R7.2: each opens in the pane, no card expands) */
@@ -84,7 +90,7 @@ export function railHTML(s, A, B = null) { // exported for the escape test
         <button class="btn quiet rv-done" data-reviewed="${esc(x.agent.id)}">Mark reviewed</button></div>`).join("")}</div>` : "")(past.filter(x => bgMarkKey(x) === "review"))}
     <div class="past" id="past">
       ${past.length ? `<h3>Past <span class="cnt">${past.length}</span></h3>` : ""}
-      ${past.filter(x => bgMarkKey(x) !== "review").map(x => `<button class="pr ${x.failed ? "failed" : ""}" ${attrs(x)}><span class="pm">${ind(bgMarkKey(x))}${ind("s_" + kindKey(x))}</span><span class="n">${whoHTML(x.who)}${esc(x.name)}${x.st === "timed out" ? ` <span class="k">timed out</span>` : x.detached ? ` <span class="k">detached, ${x.st === "killed" ? "stopped" : "ended"}</span>` : x.failed ? ` <span class="k">failed</span>` : ""}${x.bg && x.bg.agentId ? ` <span class="in">in ${esc(nameOfAgent(x.bg.agentId))}</span>` : ""}</span><span class="d">${took(x.ms)}</span></button>`).join("")}
+      ${pastShown(past.filter(x => bgMarkKey(x) !== "review"), A, B).map(x => `<button class="pr ${x.failed ? "failed" : ""}" ${attrs(x)}><span class="pm">${ind(bgMarkKey(x))}${ind("s_" + kindKey(x))}</span><span class="n">${whoHTML(x.who)}${esc(x.name)}${x.st === "timed out" ? ` <span class="k">timed out</span>` : x.detached ? ` <span class="k">detached, ${x.st === "killed" ? "stopped" : "ended"}</span>` : x.failed ? ` <span class="k">failed</span>` : ""}${x.bg && x.bg.agentId ? ` <span class="in">in ${esc(nameOfAgent(x.bg.agentId))}</span>` : ""}</span><span class="d">${took(x.ms)}</span></button>`).join("")}
     </div>
   </aside>`;
 }

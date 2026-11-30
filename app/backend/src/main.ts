@@ -36,6 +36,7 @@ import { draftImage } from './ui-state.ts';
 import { FileRefs } from './file-refs.ts';
 import { appendFor, load as loadBundle } from './bundle.ts';
 import { Assessor } from './assess.ts';
+import { Thumbs } from './thumbs.ts';
 import type { Plugin } from './sdk.ts';
 import { VERSION as PROTOCOL } from '../../web/js/protocol.js';
 import type { Client, Server } from './server.ts';
@@ -255,6 +256,7 @@ const mcp = new Mcp({ runner: scripted?.mcpRunner ?? cliRunner, probe: (cwd) => 
 
 // Page frames (router.ts): checked, one module acts, actions acked.
 const fileRefs = new FileRefs({ home });
+const thumbs = new Thumbs();
 const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, detached, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined, resources });
 
 try {
@@ -276,10 +278,13 @@ try {
     onStop: () => void daemon.stop('stopAll'),
     // "Restart Backend Now…": a handover at once, whatever runs (the shell asked first). Not under dev.sh.
     onRestart: flags['no-parent'] ? undefined : () => void daemon.handOver('restart'),
-    image: async (sid, agent, ref) => ref.startsWith('draft:') ? draftImage(store, sessions.resolve(sid), ref)
-      : ref.startsWith('file:') ? fileRefs.image(sessions.resolve(sid), ref)
-      : ref.startsWith('queued:') ? (sessions.get(sid)?.queuedImage(ref) ?? { status: 404 })
-      : transcripts.image(sessions.resolve(sid), agent, ref),
+    image: async (sid, agent, ref, thumb) => {
+      const r = await (ref.startsWith('draft:') ? draftImage(store, sessions.resolve(sid), ref)
+        : ref.startsWith('file:') ? fileRefs.image(sessions.resolve(sid), ref)
+        : ref.startsWith('queued:') ? (sessions.get(sid)?.queuedImage(ref) ?? { status: 404 })
+        : transcripts.image(sessions.resolve(sid), agent, ref));
+      return thumb && r.status === 200 && r.type && r.body ? { status: 200, ...await thumbs.of({ type: r.type, body: r.body }) } : r; // the log's thumbnail (thumbs.ts)
+    },
     onMessage: (client, msg) => router.handle(client, msg),
   });
 } catch (e) {

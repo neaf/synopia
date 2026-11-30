@@ -14,10 +14,10 @@ const SEEN = `window.__synSeen = {}; (() => { const W = window.WebSocket;
 const READY = `typeof __synSeen === 'object' && __synSeen.hello >= 1 && typeof __synopia === 'object' && __synopia.ready()
   && (!__synopia.current() || __synSeen.items >= 1 || __synSeen.output >= 1) && document.visibilityState === 'visible' && document.hasFocus()`;
 
-export async function connect(port = +process.env.SYNOPIA_CHROME_PORT) {
+export async function connect(port = +process.env.SYNOPIA_CHROME_PORT, limit = 180_000) {
   if (!port) throw new Error('no SYNOPIA_CHROME_PORT: run the check with app/web/dev/cdp/run.sh <name>');
-  // a whole check never hangs: run.sh's table shows the timeout
-  setTimeout(() => { console.log('FAIL the check timed out after 180 s'); process.exit(2); }, 180_000).unref();
+  // a whole check never hangs: run.sh's table shows the timeout (`limit`, 180 s unless a long run asks for more)
+  setTimeout(() => { console.log(`FAIL the check timed out after ${limit / 1000} s`); process.exit(2); }, limit).unref();
   const targets = await (await fetch('http://127.0.0.1:' + port + '/json')).json();
   const page = targets.find((t) => t.type === 'page');
   const ws = new WebSocket(page.webSocketDebuggerUrl);
