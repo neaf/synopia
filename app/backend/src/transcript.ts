@@ -87,6 +87,9 @@ const MAX_EVENTS = 20000;
 // Records in an ended subagent's file this long after its end notification: it was woken again. Its last
 // record comes a few ms before the notification (docs/Claude Code transcripts.md#a-subagent-resumed-by-sendmessage).
 const WOKE_MS = 2000;
+// Bookkeeping records a held rename line waits through for its /rename record: the CLI writes agent-name and
+// two queue-operation between them (docs/Claude Code transcripts.md, "A /rename's records").
+const HOLD_TITLE_FOR = 3;
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 const titleKey = (s: string): string => s.replace(/\s+/g, ' ').trim().toLowerCase();
@@ -315,6 +318,10 @@ class ReadState {
   seq = 0;
   lastYou: Item | null = null;
   lastBang: Item | null = null; // the bash-mode command whose output comes next
+  // Your rename's "Retitled" line, held until the next record shows whether a `/rename` caused it: the CLI
+  // writes the custom-title record before the command's own (docs/Claude Code transcripts.md, "A /rename's records").
+  heldTitle: Item | null = null;
+  heldFor = 0; // bookkeeping records read since it was held
   results = new Map<string, boolean>(); // tool_use id -> is_error
   asks = new Set<string>();
   answers = new Map<string, string>();
@@ -492,6 +499,13 @@ export class Transcript {
       const ms = msOf(ts);
       if (ms !== null) this.placeWritten(ms);
     }
+    // A held rename line stays through the few bookkeeping records the CLI writes between the two
+    // (agent-name, two queue-operation) and the user records (user() decides); anything else places it.
+    if (r.heldTitle) {
+      const bookkeeping = rec.kind === 'other' || rec.kind === 'permission-mode';
+      if (bookkeeping) r.heldFor++;
+      if ((!bookkeeping && rec.kind !== 'user') || r.heldFor > HOLD_TITLE_FOR) this.releaseTitle();
+    }
     // A subagent's record inside the main file (sidechain) is the subagent's, not this thread's.
     const foreign = rec.sidechain && !this.sidechain;
     if (!foreign && (rec.kind === 'user' || rec.kind === 'assistant' || rec.kind === 'turn-end' || rec.kind === 'queued')) r.apiError = null; // the retry is over
@@ -503,6 +517,7 @@ export class Transcript {
         return;
       case 'custom-title':
         // An empty one removes your rename.
+        this.releaseTitle();
         r.customTitle = rec.title || null;
         r.metaChanged = true;
         this.retitle('you', rec.title, rec.uuid || `title@${r.seq}`, ts);
@@ -595,6 +610,8 @@ export class Transcript {
 
   private user(u: UserRecord, uuid: string, queued = false): void {
     const r = this.r;
+    const kind = u.body.kind; // the CLI's caveat (meta) and a command's output (system) keep a held rename line
+    if (r.heldTitle && kind !== 'meta' && kind !== 'system' && kind !== 'command') this.releaseTitle();
     const tu = u.toolUse;
     if (tu && tu.toolUseId) {
       const tid = tu.toolUseId;
@@ -736,10 +753,13 @@ export class Transcript {
       return;
     }
     if (body.kind === 'command') {
+      const rename = /^\/rename(\s|$)/.test(body.text);
+      if (!rename) this.releaseTitle();
       r.lastYou = this.put({ id: uuid, k: 'you', ts: u.ts, text: body.text });
       r.turnOpen = true;
       r.afterMarker = false;
       this.opened(u.ts);
+      this.releaseTitle(); // the line a /rename caused comes after it
       return;
     }
     const images = u.images.length;
@@ -1019,7 +1039,17 @@ export class Transcript {
     const prev = r.shownTitle;
     r.shownTitle = key;
     if (prev === null || prev === key || !r.prompted) return;
-    this.put({ id, k: 'title', ts, title: shown, by: r.titles.you ? 'you' : 'claude' });
+    const item: Item = { id, k: 'title', ts, title: shown, by: r.titles.you ? 'you' : 'claude' };
+    if (source !== 'you') return void this.put(item);
+    r.heldTitle = item; // placed by a later record (reduce, user)
+    r.heldFor = 0;
+  }
+
+  private releaseTitle(): void {
+    const item = this.r.heldTitle;
+    if (!item) return;
+    this.r.heldTitle = null;
+    this.put(item);
   }
 
   private put(item: Item): Item {

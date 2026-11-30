@@ -1103,7 +1103,43 @@ test('an empty custom-title removes the rename', () => {
   ]);
   assert.equal(t.customTitle, null);
   assert.equal(t.title, 'Demo notes');
+  t.pushAll([typed('u2', 'Next', ago(5))]); // a rename's line waits for the record after it
   assert.deepEqual(t.items.filter((i) => i.k === 'title').map((i) => [i.title, i.by]), [['My notes', 'you'], ['Demo notes', 'claude']]);
+});
+
+// The records of a typed `/rename` as the CLI writes them, in three writes (docs/Claude Code transcripts.md,
+// "A /rename's records"): custom-title, agent-name, then the queue, the caveat, the command and its output.
+const renameRecords = (title: string, at: string): JsonRecord[][] => [
+  [{ type: 'custom-title', customTitle: title, sessionId: 's1' }],
+  [{ type: 'agent-name', agentName: title, sessionId: 's1' }],
+  [
+    { type: 'queue-operation', operation: 'enqueue', content: `/rename ${title}`, timestamp: at, sessionId: 's1' },
+    { type: 'queue-operation', operation: 'dequeue', timestamp: at, sessionId: 's1' },
+    { type: 'user', uuid: 'caveat1', isMeta: true, timestamp: at, message: { role: 'user', content: '<local-command-caveat>Caveat: invented.</local-command-caveat>' } },
+    { type: 'user', uuid: 'cmd1', parentUuid: 'caveat1', timestamp: at, message: { role: 'user',
+      content: `<command-name>/rename</command-name>\n<command-message>rename</command-message>\n<command-args>${title}</command-args>` } },
+    { type: 'system', subtype: 'local_command', uuid: 'out1', parentUuid: 'cmd1', timestamp: at, content: '<local-command-stdout>Renamed</local-command-stdout>' },
+  ],
+];
+
+test("a /rename's Retitled line comes after the command, read at once or write by write", () => {
+  for (const split of [false, true]) {
+    const t = new Transcript({ home: HOME });
+    t.pushAll([typed('u1', 'Go', ago(9)), { type: 'ai-title', aiTitle: 'Demo notes', timestamp: ago(8) }]);
+    const writes = renameRecords('Invented title', ago(7));
+    if (split) for (const w of writes) { t.pushAll(w); t.takeChanges(); }
+    else t.pushAll(writes.flat());
+    assert.equal(t.title, 'Invented title');
+    assert.deepEqual(t.items.map((i) => [i.k, i.k === 'title' ? i.title : i.text]),
+      [['you', 'Go'], ['you', '/rename Invented title'], ['title', 'Invented title']], split ? 'write by write' : 'at once');
+  }
+});
+
+test('a rename with no /rename after it is placed before the next prompt', () => {
+  const t = new Transcript({ home: HOME });
+  t.pushAll([typed('u1', 'Go', ago(9)), { type: 'ai-title', aiTitle: 'Demo notes', timestamp: ago(8) },
+    { type: 'custom-title', customTitle: 'Invented title', sessionId: 's1' }, typed('u2', 'Next', ago(6))]);
+  assert.deepEqual(t.items.map((i) => i.k), ['you', 'title', 'you']);
 });
 
 test('a sidechain turn_duration in the main file sets no worked time', () => {

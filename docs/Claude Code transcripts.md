@@ -44,7 +44,9 @@ Every record has `type`. Most carry the common fields `parentUuid`, `isSidechain
 | `system` `turn_duration` | turn end: `durationMs`, `messageCount`, `pendingBackgroundAgentCount`, `isMeta` | yes |
 | `system` `stop_hook_summary` | turn end: `hookCount`, `hookInfos[{command, durationMs}]`, `hookErrors`, `preventedContinuation`, `stopReason`, `toolUseID` | yes |
 | `permission-mode` | `{permissionMode, sessionId}` | yes |
-| `custom-title` | `customTitle`, your rename; an empty one removes it | yes |
+| `custom-title` | `{customTitle, sessionId}`, your rename (no `uuid`, no `timestamp`); an empty one removes it | yes |
+| `agent-name` | `{agentName, sessionId}`, right after a `custom-title` | no |
+| `system` `local_command` | a local command's output: `content` (`<local-command-stdout>…`), `commandRun`, `level`, `isMeta` | no |
 | `ai-title` | `aiTitle`, Claude's title | yes |
 | `pr-link` | `prNumber` | no |
 | `mode` | `{mode, sessionId}`, beside each `permission-mode` | no |
@@ -84,6 +86,23 @@ Source: `.ai-notes/app/README.md` at tag `rearch-base` "Facts (branch facts)" St
 - Tool results: Edit and Write carry `toolUseResult.structuredPatch` (hunks with `oldStart`, `oldLines`, `newStart`, `newLines`, `lines`); a Write that creates a file has `type: "create"` and `content` instead.
 
 Code: `claude-jsonl.ts` `bodyOf`, `userOf`. Test: `claude-jsonl.test.ts`. Source: the old reference parser (removed from the repo), live runs S3 and M1-final.
+
+### A /rename's records
+
+A typed `/rename <title>` (sent idle through the SDK; `rename` is in `system/init` `slash_commands` and in `supportedCommands()`) runs locally, with no model call, and the CLI writes, in this order and in three writes:
+
+1. `custom-title` `{type, customTitle, sessionId}`, no `uuid`, no `timestamp`.
+2. `agent-name` `{type, agentName, sessionId}`.
+3. Together: `queue-operation` enqueue (`content` the typed text) and dequeue; a `user` record with `isMeta: true` and `<local-command-caveat>…`; the command's `user` record, `<command-name>/rename</command-name>`, `<command-message>rename</command-message>`, `<command-args><title></command-args>`, its `parentUuid` the caveat's; a `system` `local_command` record, `parentUuid` the command's. The command's `timestamp` is a few ms earlier than the caveat's.
+
+The SDK gives a `result` `success` for it. A second `/rename` later in the session writes the same sequence again. Source: one scripted check, 2026-11-30 (SDK 0.3.330, a throwaway `CLAUDE_CONFIG_DIR`, two `/rename` in a row, the file polled every ms; shapes only).
+
+#### Quirk: the Retitled line above its /rename
+
+- Symptom: after `/rename`, the "Retitled “…” by you" line sat above the `/rename` band that caused it.
+- Cause: the title record comes before the command's records, and the title item was put when it was read.
+- Workaround: `transcript.ts` holds the title item of a `custom-title` until a later record decides: the `/rename` command's record puts it right after the command; any other prompt, reply or turn end puts it before itself; it waits through the CLI's meta and system user records and up to three bookkeeping records (`HOLD_TITLE_FOR`: the `agent-name` and two `queue-operation`), across reads, since the three writes can land in separate reads. The header takes the new title at once. A `custom-title` that is the file's last meaningful record gets its line with the next record.
+- Code: `transcript.ts` `retitle`, `releaseTitle`, `reduce`, `user`. Test: `transcript.test.ts` "a /rename's Retitled line comes after the command", "a rename with no /rename after it"; page check `titles`.
 
 ### Quirk: a subagent's edits have no structuredPatch
 
