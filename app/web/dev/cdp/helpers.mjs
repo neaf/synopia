@@ -129,8 +129,9 @@ export function records(cwd, ts = fresh) {
 }
 
 // The scripted SDK's script for a check's tree: <claude-dir>/sdk-script.json (app/backend/dev/scripted-sdk.ts).
-export function writeScript(claudeDir, about, sessions) {
-  fs.writeFileSync(`${claudeDir}/sdk-script.json`, JSON.stringify({ about, sessions }));
+// `extra`: its other top-level keys, such as the writer's reply.
+export function writeScript(claudeDir, about, sessions, extra = {}) {
+  fs.writeFileSync(`${claudeDir}/sdk-script.json`, JSON.stringify({ about, sessions, ...extra }));
 }
 // A step: a turn of Synopia's process that started `ago` ms before the backend.
 export const running = (ago) => ({ ago, message: { type: 'system', subtype: 'session_state_changed', state: 'running' } });

@@ -498,13 +498,15 @@ export class Publisher {
     return this.transcripts.ids().flatMap((sid) => (this.pubs.get(sid)?.pending ?? []).map((request) => ({ sid, request })));
   }
 
-  // For the writer: the transcript's work lines (transcripts.ts), then the cards waiting on you, ours
+  // For the writer: the transcript's work lines (transcripts.ts), the scheduled jobs, then the cards waiting on you, ours
   // or the one another process asks (R6.8), so the Now line says so. Undefined when it isn't open.
   work(id: string): string[] | undefined {
     const out = this.transcripts.work(id);
     const p = this.pub(id);
     if (!out || !p) return undefined;
     const cut = (v: unknown) => String(v ?? '').split('\n')[0].slice(0, 80);
+    // the scheduled jobs, which count like background work for Waiting (R8.2, 2026-11-30)
+    for (const c of p.shown?.crons?.() ?? []) out.push(`scheduled job “${cut(c.prompt)}”: ${c.recurring ? 'recurring' : 'once'}, cron ${cut(c.schedule)}`);
     for (const r of p.pending) {
       const input = (r.input && typeof r.input === 'object' ? r.input : {}) as Record<string, unknown>;
       const qs = Array.isArray(input.questions) ? input.questions as { question?: unknown }[] : [];
@@ -715,6 +717,7 @@ export class Publisher {
         interrupted: interruptedLast(t.items),
         command: this.commandOf(p, t),
         background: this.backgroundOf(t),
+        scheduled: p.shown?.crons?.().length ?? 0, // counted like background work for Waiting (R8.2, 2026-11-30)
         waiting: w?.waiting === true, // the writer's answer (R8.2, 2026-11-30)
         input: Boolean(p.shown?.bang()?.running && p.shown.bang()?.waiting),
         review: t.agents().filter((a) => a.finished && this.toReview(a)).length,

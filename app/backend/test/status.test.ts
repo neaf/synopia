@@ -538,6 +538,12 @@ test('state: waiting while background work runs and the writer says you wait on 
   assert.deepEqual([st.resting, st.background, st.stopped, st.needsYou, badgeOf(st)], [true, 2, false, null, 0]);
   assert.deepEqual(show('busy', bg(2)), ['green', 'green', 'Thinking', 'work'], 'a turn runs beside it');
   assert.deepEqual(show('stopped', bg(1)), ['amber', 'amber', 'Stopped', 'stopped']);
+  // a scheduled job counts like background work (2026-11-30, the user: "One simple PR that I still want to track to completion but forget about it when I can.")
+  assert.deepEqual(show('idle', { ...bg(0), scheduled: 1 }), ['amber', 'grey', 'Waiting', 's_agent'], 'one job scheduled, nothing running, the writer says you wait');
+  assert.deepEqual(show('idle', { ...bg(0, false, false), scheduled: 1 }), ['amber', 'amber', 'Your turn', 'stopped'], 'scheduled, the writer says you can move it forward');
+  assert.deepEqual(show('idle', { background: { running: 0, report: false }, scheduled: 2 }), ['amber', 'amber', 'Your turn', 'stopped'], 'scheduled, no answer yet');
+  assert.deepEqual(show('idle', { ...bg(0), scheduled: 0 }), ['amber', 'amber', 'Your turn', 'stopped'], 'nothing scheduled, nothing running');
+  assert.deepEqual(show('busy', { ...bg(0), scheduled: 1 }), ['green', 'green', 'Thinking', 'work'], 'a scheduled job\'s turn runs');
   assert.deepEqual(show('idle', { ...bg(1), interrupted: true }), ['amber', 'amber', 'Stopped', 'stopped']);
   assert.deepEqual(show('failed', bg(1)), ['amber', 'amber', 'Failed', 'failed']);
   assert.deepEqual(show('waiting', { ...bg(1), pending: ['question'] }), ['red', 'red', 'Needs you', 'pause']);

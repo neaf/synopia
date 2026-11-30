@@ -506,6 +506,29 @@ test('work: a background shell ending between turns tells the writer, and its li
   assert.deepEqual(ended, [id], 'once');
 });
 
+test('state: a scheduled job counts like background work, so the writer\'s answer makes it Waiting; its line reaches the writer (R8.2, 2026-11-30)', () => {
+  // the user: "One simple PR that I still want to track to completion but forget about it when I can." (invented values)
+  const id = 'aaaaaaaa-0000-4000-8000-0000000000e1';
+  const dir = tempSession(id, you(1) + line({ type: 'assistant', uuid: 'a1', timestamp: '2026-11-20T10:00:02.000Z', message: { role: 'assistant', content: [{ type: 'text', text: 'Scheduled the check.' }] } }));
+  let written: { title?: string; now?: string; waiting?: boolean } | undefined = { title: 'Track the PR', now: 'The check looks at the PR', waiting: true };
+  let crons = [{ id: 'c0ffee01', schedule: '0 9,14 * * 1-5', recurring: true, prompt: 'Look at the PR and say what changed.' }];
+  const { transcripts, publisher } = reading(dir, () => new Set(), { written: () => written });
+  transcripts.open(id);
+  transcripts.poll();
+  publisher.attach(id, { outbox: () => [], bang: () => null, bangs: () => [], bangOutput: () => null, landed: () => {}, crons: () => crons });
+  publisher.setStatus(id, 'idle', Date.now());
+  const st = () => publisher.meta(id)!.state;
+  assert.deepEqual([st().word, st().tone, st().mark, st().background], ['Waiting', 'grey', 's_agent', 0], 'scheduled, nothing running, the writer says you wait');
+  assert.deepEqual(publisher.work(id), ['scheduled job “Look at the PR and say what changed.”: recurring, cron 0 9,14 * * 1-5']);
+  written = { title: 'Track the PR', now: 'Your turn: merge it' };
+  assert.equal(st().word, 'Your turn', 'the writer says you can move it forward');
+  written = { title: 'Track the PR', now: 'The check looks at the PR', waiting: true };
+  crons = [];
+  assert.equal(st().word, 'Your turn', 'nothing scheduled, nothing running: your turn');
+  assert.deepEqual(publisher.work(id), []);
+  transcripts.stop(); publisher.stop();
+});
+
 test('rekey: the work seen running moves with the record, so its end reaches the writer', () => {
   const id = 'aaaaaaaa-0000-4000-8000-0000000000d2', next = 'aaaaaaaa-0000-4000-8000-0000000000d3';
   const body = you(1) + line({

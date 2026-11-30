@@ -2,7 +2,9 @@
 // (docs/Agent SDK.md, "Scheduled tasks"), so the panel's Main conversation tree has one still line each, with its clock,
 // its prompt and its schedule in words, and the sidebar row mirrors them (name and clock only); the one-shot fires with
 // no message of yours: the session works, the log shows the task's line (clock in the gutter, not your band), Claude's
-// reply and "Worked for"; its line leaves the tree; the last one deleted leaves no line and no panel.
+// reply and "Worked for"; its line leaves the tree; with the weekday one scheduled and nothing running the session reads
+// your turn, then "Waiting" once the scripted writer says the user waits (2026-11-30); the last one deleted leaves no
+// line and no panel, and your turn.
 // usage: node schedule.mjs make <claude-dir>   writes the fixture (run.sh does this first)
 //        node schedule.mjs <url> <state-dir> <claude-dir>; writes schedule-*.png
 import fs from 'node:fs';
@@ -32,9 +34,12 @@ if (process.argv[2] === 'make') {
     { after: 1000, crons: [WEEKDAYS] },
     { message: { type: 'result', subtype: 'success', is_error: false, result: 'Pushed the release branch.', duration_ms: 2500, num_turns: 1 } },
     { message: { type: 'system', subtype: 'session_state_changed', state: 'idle' } },
-    { after: 4000, crons: [] },
+    // deleted once the writer has answered (20 s after that turn's end) and the row read "Waiting"
+    { after: 26000, crons: [] },
   ];
-  writeScript(process.argv[3], 'schedule.mjs: made up', { [S]: { start: true, state: { status: 'idle', ago: 30000 }, steps } });
+  // the writer says the user waits on the scheduled check (R8.2, 2026-11-30)
+  writeScript(process.argv[3], 'schedule.mjs: made up', { [S]: { start: true, state: { status: 'idle', ago: 30000 }, steps } },
+    { writer: { now: 'The weekday check looks at the build', waiting: true } });
   process.exit(0);
 }
 
@@ -73,6 +78,17 @@ t = await tree();
 check('the one-shot that fired leaves the tree', t.length === 1 && t[0].n === WEEKDAYS.prompt, JSON.stringify(t));
 await shot('schedule-fired.png');
 
-// the last one deleted: no line, no panel
-check('the last one gone: no line in the tree or the sidebar, and no panel', await c.until(`!document.querySelector('.rail') && !document.querySelector('.row[data-id="${S}"] .r-agent.kc-cron')`, 10000));
+// a scheduled job counts like background work for Waiting (R8.2, 2026-11-30, the user: "One simple PR that I still want
+// to track to completion but forget about it when I can."): nothing runs, one job is scheduled
+const word = () => ev(`(() => { const r = document.querySelector('.row[data-id="${S}"]'); return { row: r?.querySelector('.r-state')?.textContent.trim() ?? '', card: document.querySelector('.rail .main-row .w')?.textContent ?? '', still: !!r?.querySelector('.r-side') && r.querySelector('.r-side').getAnimations({ subtree: true }).length === 0 }; })()`);
+let w = await word();
+check('scheduled, before the writer answers: your turn', /^Your turn/.test(w.row), JSON.stringify(w));
+check('scheduled, the writer says the user waits: the row and the Main conversation card read "Waiting", the mark still',
+  await c.until(`document.querySelector('.row[data-id="${S}"] .r-state')?.textContent.trim() === 'Waiting'`, 40000)
+  && (w = await word()).card === 'Waiting' && w.still, JSON.stringify(w));
+
+// the last one deleted: no line, no panel, and with nothing scheduled your turn, whatever the writer says
+check('the last one gone: no line in the tree or the sidebar, and no panel', await c.until(`!document.querySelector('.rail') && !document.querySelector('.row[data-id="${S}"] .r-agent.kc-cron')`, 20000));
+w = await word();
+check('nothing scheduled, nothing running: your turn', /^Your turn/.test(w.row), JSON.stringify(w));
 c.print(); c.close();
