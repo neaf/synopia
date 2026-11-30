@@ -56,6 +56,36 @@ Every `ps` call for one process is `/bin/ps -o <field>= -p <pid>` with env `LC_A
 - A previous backend's Claude Code, found at start: a process of this user whose parent is launchd, whose command is the bundled CLI, and whose environment carries `SYNOPIA_SESSION` with a session of this state folder's open list (`procsWithEnv`, "Processes by an environment variable"). A live backend's Claude Code is that backend's child, never launchd's. Logged as `orphans.ended cli=N n=N continued=N killed=N`. Code: `orphans.ts`. Test: `reap.test.ts` "orphans: …".
 - Exempt: a detached job (`detached.ts`) left the tree before it was taken (its Bash call's shell ended, launchd adopted it), so it is never in one.
 - Known gap: when a session's Claude Code ends by itself without Synopia asking (a crash of the CLI), its tree wasn't taken; a tool call's shell it leaves running is adopted by launchd and shows as a detached run in the session's panel, where x, x stops it.
+- `resources.ts` (2026-11-30) reads the same listing every 5 s for each session's memory and priority (below): one tree reader.
+
+## Memory of a process
+
+`resources.ts` (2026-11-30, FR-RES-06) sums each session's memory from its tree. Settled with scripted checks on this machine, 2026-11-30, on processes the check started (`sleep`, a `node` holding a 40 MB buffer). Source: `man footprint`. Code: `macos.ts` `footprints`, `parseFootprint`. Test: `resources.test.ts` "footprint JSON …", "footprint on processes this test started …".
+
+- The number is the physical footprint: what macOS counts against the machine, the dirty memory of the process including what is compressed or swapped (`man footprint`, "Dirty", "(Swapped)"). Activity Monitor's Memory column shows it. RSS (`ps -o rss`) leaves out compressed and swapped pages: on 2026-11-30 a Ruby language server showed 1 MB of RSS and 1996 MB of footprint, most of it compressed or in swap. So RSS is never used.
+- Call: `/usr/bin/footprint -j <file> -f bytes --pid <pid> [--pid <pid> …]`, one call for every pid, about 0.05 s for three processes and 0.2 s for twelve. `top -l 1 -stats pid,mem` gives the same number for every process but costs 0.5 s, mostly system CPU: too heavy every 15 s.
+- `-j <file>` writes JSON to that file; the text on stdout is for people and isn't read. It can't write to `/dev/stdout` ("Unable to open JSON writer: Permission denied", exit 73), so the file is `<state>/footprint.json`, overwritten each time.
+- JSON shape: `{unit: "byte", "bytes per unit": 1, processes: [{name, pid, footprint, categories, auxiliary: {phys_footprint, phys_footprint_peak}, …}], errors, warnings, summary, "total footprint", …}`; `footprint` in units of `bytes per unit` (1 with `-f bytes`).
+- `--pid`, never `-p`: `-p` takes a number that names no live pid as a partial process name (`-p 1` matched every process with a 1 in its name). With `--pid`, a pid that is gone or not this user's prints "Unable to analyze process with pid N" on stderr and is left out; the others are reported, exit 0. With none found it exits 66 and writes no file.
+- Memory shared between processes counts once per process here, so a session's sum overstates a little.
+
+## Background priority
+
+`resources.ts` (2026-11-30, FR-RES-08) runs the processes of sessions not in view at background priority. Settled with scripted checks on this machine, 2026-11-30, on `sh` and `sleep` processes the check started. Source: `man taskpolicy`, `man setpriority`. Code: `macos.ts` `setBackground`. Test: `resources.test.ts` "taskpolicy -b/-B on processes this test started …".
+
+- `/usr/sbin/taskpolicy -b -p <pid>` puts a running process in the background state (`setpriority(2)` with `PRIO_DARWIN_BG`: lowest CPU priority, throttled disk I/O, throttled network on sockets opened afterwards); `-B -p <pid>` takes it out. Both exit 0, again too; a gone pid exits 70 ("setpriority(): No such process"), one not ours exits 70 ("Operation not permitted"). Seen in `ps -o pri=`: 31 drops to 4 and comes back.
+- Per pid: the call changes that process only; its children keep their state. A child forked after its parent went to the background inherits it, and `-B` on the parent leaves such a child in the background: each pid needs its own call. So each walk sets every process of a tree that is new or in the wrong state, and skips one that is new since the last walk under a parent set to the same state before it.
+- Ruled out: `renice`/`nice` (only the super-user may raise a priority back), `setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG)` (the caller only), `taskpolicy -c <clamp> <program>` (fixed for the life of the process), `taskpolicy -m` (what happens at the limit isn't documented).
+- It frees no memory.
+
+## What the shell reports
+
+The backend can't read the kernel's memory-pressure events or the thermal state itself; the shell reads both and sends them with each badge poll, every 2 s (`GET /api/badge?token=…&pressure=…&thermal=…&front=…`, 2026-11-30, FR-RES-02). Code: `HostState.swift`, `Backend.swift` `poll`, `resources.ts` `hostOf`. Test: `resources.test.ts` "hostOf …".
+
+- `pressure`: `DispatchSource.makeMemoryPressureSource(eventMask: [.normal, .warning, .critical])` (Apple Dispatch docs) calls on each change of the kernel's level; it has no reading of the current level, so it starts at `normal`. The kernel's level came late on 2026-11-30: it read normal with 5.6 GB of 7 GB swap in use, which is why the sessions' share counts too. The undocumented `kern.memorystatus_vm_pressure_level` sysctl isn't used.
+- `thermal`: `ProcessInfo.processInfo.thermalState` (Foundation docs): `nominal`, `fair`, `serious`, `critical`.
+- `front`: `NSApp.isActive`.
+- A backend run in a browser (`dev.sh`) has no shell: normal, nominal, front.
 
 ## Processes by an environment variable
 

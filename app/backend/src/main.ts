@@ -19,6 +19,7 @@ import { realSdk, mcpProbe, awsAuthRefreshOf, bundledCli } from './sdk.ts';
 import { Creds, gitRoot, guessCommand } from './creds.ts';
 import { Terms } from './terms.ts';
 import { Detached, MARK as DETACHED_MARK } from './detached.ts';
+import { Resources, hostOf } from './resources.ts';
 import { shellPty } from './pty.ts';
 import { reaper } from './reap.ts';
 import { endOrphans } from './orphans.ts';
@@ -165,6 +166,7 @@ const publisher = new Publisher({
   onWorkEnded: (sid) => writer.workEnded(sid),
   layout: () => sessions.layout.get(),
   detached: (sid) => detached.of(sid),
+  mem: (sid) => resources.memOf(sid),
 });
 // bat for the file preview, found once (plain text without it)
 const bat = loadBat({ log });
@@ -190,6 +192,9 @@ const terminals = new CliTerminals({
 const sessions = new Sessions({
   store, transcripts, publisher, log, sdk, home, now: scripted?.clock.now, timer: scripted?.clock.timer, pretendFolder: scripted?.pretendFolder,
   idleMs: ms('idle-ms'), terminals, terms, harness,
+  // the idle end by view and memory pressure, and a Bash call's start or end (resources.ts, detached.ts)
+  idleClass: (sid) => (resources.pressed ? 'pressed' : resources.inView === sid ? 'view' : 'away'),
+  onBash: () => detached.bash(),
   onTurnEnded: (sid) => writer.turnEnded(sid),
   onOpened: (sid) => writer.opened(sid),
   onWaiting: (sid) => writer.waitingChanged(sid),
@@ -212,6 +217,20 @@ if (cli && !scripted && !dryRun) {
 const detached = new Detached({
   terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined,
   changed: (sid) => publisher.changed(sid), isClaude: (command) => !!cli && command.includes(cli), self: process.pid,
+});
+// What the sessions cost the Mac (resources.ts): each one's memory, memory pressure, background priority for
+// those not in view. Their processes: each Claude Code's tree and its live detached jobs'.
+const resources = new Resources({
+  stateDir, log,
+  roots: () => sessions.pids().map(({ sid, pid }) => ({
+    sid, pids: [...(pid ? [pid] : []), ...detached.of(sid).filter((d) => d.end === null).map((d) => d.pid)],
+  })),
+  firstView: () => store.state.ui.current ?? null,
+  resolve: (sid) => sessions.resolve(sid),
+  changed: (sid) => publisher.changed(sid),
+  broadcast: (frame) => publisher.broadcast(frame),
+  onPressure: (on) => { writer.setPaused(on); sessions.idleChanged(); },
+  onView: () => sessions.idleChanged(),
 });
 
 // The credential refresh of a session's folder when its model sign-in expires (creds.ts): the folder's saved
@@ -236,7 +255,7 @@ const mcp = new Mcp({ runner: scripted?.mcpRunner ?? cliRunner, probe: (cwd) => 
 
 // Page frames (router.ts): checked, one module acts, actions acked.
 const fileRefs = new FileRefs({ home });
-const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, detached, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined });
+const router = new Router({ sessions, transcripts, publisher, menus, mcp, creds, terms, detached, store, marks, bat, home, log, dryRun, fileRefs, assessor: assessor ?? undefined, resources });
 
 try {
   server = await startServer({
@@ -248,9 +267,11 @@ try {
     onAuthed: (client) => {
       publisher.hello(client, { code: CODE, layout: sessions.layout.get(), menu: menus.all(), ui: store.state.ui, update: daemon.updatePending });
       for (const f of creds.frames()) publisher.reply(client, f); // a refresh that needs you or runs
+      if (resources.pressed) publisher.reply(client, resources.frame()); // the memory warning line
     },
     quitCheck: () => quitSummary(sessions.quitCheck()),
     badge: () => badge.count,
+    host: (q) => resources.setHost(hostOf(q)), // the shell's report of the Mac, with each badge poll
     ping: () => ({ code: CODE, v: PROTOCOL }),
     onStop: () => void daemon.stop('stopAll'),
     // "Restart Backend Now…": a handover at once, whatever runs (the shell asked first). Not under dev.sh.
@@ -280,6 +301,7 @@ await daemon.ready({
     creds.stop();
     terminals.stop();
     detached.stop();
+    resources.stop();
     sessions.stop();
     publisher.stop();
     transcripts.stop();
@@ -290,5 +312,6 @@ await daemon.ready({
 terminals.start();
 sessions.start();
 detached.start();
+resources.start();
 assessor?.start(); // your CLAUDE.md, once per daemon
 scripted?.attach(sessions); // the scripted sessions' processes start

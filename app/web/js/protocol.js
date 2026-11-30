@@ -5,7 +5,7 @@
    `ack {id, ok, error}` back, to the page that sent it.
 
    Field types: "str", "num", "bool", "obj", "arr", "any"; a trailing "?" also takes a missing field or null. */
-export const VERSION = 8; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`); 7: `menu.aliases`; 8: the rules card (`harness`)
+export const VERSION = 9; // 4 had the openItems frame (tried and reverted, 2026-11-27); 6: terminals (`term`, `termInput`, `termSize`); 7: `menu.aliases`; 8: the rules card (`harness`); 9: memory (`session.mem`, `memory`)
 
 /* page to backend */
 export const PAGE = {
@@ -100,7 +100,12 @@ export const SERVER = {
     /* the processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30):
        [{id, pid, cmd, at, end, stopped, out, path}] */
     detached: "arr?",
+    /* its processes' memory in bytes, rounded as shown (resources.ts, 2026-11-30); null with no process */
+    mem: "num?",
   },
+  /* memory pressure (resources.ts, 2026-11-30), to every page: `low` while under it, what the sessions use in all
+     (bytes), and under it the largest session and its bytes */
+  memory: { low: "bool", total: "num", sid: "str?", bytes: "num?" },
   /* a session started another (Synopia's start_session tool, R3.15): a page viewing `from` shows `sid` */
   started: { sid: "str", from: "str" },
   /* the sidebar's groups and order, whole, closed sessions' ids included (hidden), after any change */

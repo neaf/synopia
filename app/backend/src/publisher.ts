@@ -37,6 +37,7 @@ export type SessionMeta = {
   gone: boolean; // its folder was checked and isn't there (R3.11)
   crons: Cron[]; // its process's scheduled tasks (session.ts setCrons, R7.1, 2026-11-30)
   detached: DetachedMeta[]; // the processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30)
+  mem: number | null; // its processes' memory in bytes, as shown (resources.ts, 2026-11-30); null with none
 };
 
 // What a session shows that it owns itself (session.ts): its queued messages and its `!` run, and
@@ -77,6 +78,8 @@ export type PublisherOptions = {
   terms?: Terms;
   // A session's detached processes (detached.ts); their views are terminals in `terms`.
   detached?: (sid: string) => DetachedMeta[];
+  // A session's memory as shown (resources.ts), null with no process.
+  mem?: (sid: string) => number | null;
 };
 
 // What `hello` carries besides the sessions and their cards (main.ts gathers it).
@@ -740,6 +743,7 @@ export class Publisher {
       gone: p.gone,
       crons: p.shown?.crons?.() ?? [],
       detached: (this.opts.detached?.(p.id) ?? []).map((d) => (d.path ? { ...d, path: displayPath(d.path, this.home) } : d)),
+      mem: this.opts.mem?.(p.id) ?? null,
     };
   }
 

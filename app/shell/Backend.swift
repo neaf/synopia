@@ -58,6 +58,7 @@ final class Backend {
   private var polling = false
   private var badgeTimer: Timer?
   private var badge = 0
+  private let host = HostState()  // memory pressure, heat, front app: sent with each badge poll
   private var lastRestart = Date.distantPast
   private var childExits: [pid_t: Int32] = [:]  // daemons this app started that have exited, with their status
 
@@ -312,7 +313,7 @@ final class Backend {
     polling = true
     Task {
       defer { polling = false }
-      let n = DaemonFiles.decode(DaemonFiles.Badge.self, await request(r, "badge", timeout: 2))?.badge
+      let n = DaemonFiles.decode(DaemonFiles.Badge.self, await request(r, "badge", query: host.query, timeout: 2))?.badge
       // no answer from a process that is still daemon.json's: slow, not gone
       let gone = n == nil ? await !same(r) : false
       guard !stopping, ready?.pid == r.pid else { return }
@@ -351,13 +352,13 @@ final class Backend {
   // MARK: helpers
 
   /// /api/<path>?token=…: the body on a 200, else nil (no answer within `timeout` too).
-  private func request(_ r: Ready, _ path: String, method: String = "GET", timeout: TimeInterval) async -> Data? {
+  private func request(_ r: Ready, _ path: String, method: String = "GET", query: [URLQueryItem] = [], timeout: TimeInterval) async -> Data? {
     var c = URLComponents()
     c.scheme = "http"
     c.host = "127.0.0.1"
     c.port = r.port
     c.path = "/api/\(path)"
-    c.queryItems = [URLQueryItem(name: "token", value: r.token)]
+    c.queryItems = [URLQueryItem(name: "token", value: r.token)] + query
     guard let url = c.url else { return nil }
     var req = URLRequest(url: url)
     req.httpMethod = method

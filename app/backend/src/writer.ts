@@ -15,6 +15,10 @@ import { oneShot, realSdk, writerOptions } from './sdk.ts';
 import type { OneShot, Sdk } from './sdk.ts';
 
 export const DEBOUNCE_MS = 20_000;
+// Fewer calls (2026-11-30, the resource plan, option A): each one starts a whole CLI process, so one runs at a time
+// across sessions, a session's next starts no sooner than SPACING_MS after its last began, and none starts while
+// memory is under pressure (`setPaused`); what waits goes once it may.
+export const SPACING_MS = 2 * 60_000;
 export const TURNS = 3;
 export const MAX_PROMPT_TEXT = 12_000;
 export const MAX_TITLE = 60;
@@ -43,6 +47,7 @@ export type WriterOptions = {
   sdk?: Pick<Sdk, 'query'>; // tests inject a fake; the default is the SDK
   now?: () => number;
   debounceMs?: number;
+  spacingMs?: number;
 };
 
 export const SYSTEM_PROMPT = [
@@ -147,6 +152,9 @@ export class Writer {
   private running: string | null = null;
   private again = new Set<string>(); // a turn ended while its call ran
   private stopped = false;
+  private paused = false; // memory pressure (resources.ts): no call starts
+  private last = new Map<string, number>(); // when each session's last call began
+  private later: NodeJS.Timeout | null = null; // the next call that waits for its spacing
   private abort: AbortController | null = null; // the running call's, aborted at quit
 
   constructor(opts: WriterOptions) {
@@ -184,8 +192,18 @@ export class Writer {
     this.stopped = true;
     for (const t of this.timers.values()) clearTimeout(t);
     this.timers.clear();
+    if (this.later) clearTimeout(this.later);
+    this.later = null;
     this.queue = [];
     this.abort?.abort(); // the call's CLI child ends with the backend
+  }
+
+  // Memory is under pressure, or no longer: while it is, the calls wait in the queue (a running one finishes).
+  setPaused(on: boolean): void {
+    if (on === this.paused) return;
+    this.paused = on;
+    this.log('writer.paused', { on });
+    if (!on) this.next();
   }
 
   private schedule(sid: string): void {
@@ -206,10 +224,22 @@ export class Writer {
     this.next();
   }
 
+  // The first queued session whose spacing is over starts; with none, a timer for the soonest.
   private next(): void {
-    if (this.running || this.stopped) return;
-    const sid = this.queue.shift();
-    if (!sid) return;
+    if (this.running || this.stopped || this.paused) return;
+    if (this.later) clearTimeout(this.later);
+    this.later = null;
+    const now = this.now(), spacing = this.opts.spacingMs ?? SPACING_MS;
+    const wait = (s: string) => Math.max(0, (this.last.get(s) ?? -Infinity) + spacing - now);
+    const i = this.queue.findIndex((s) => wait(s) === 0);
+    if (i < 0) {
+      if (this.queue.length) {
+        this.later = setTimeout(() => { this.later = null; this.next(); }, Math.min(...this.queue.map(wait)));
+        this.later.unref?.();
+      }
+      return;
+    }
+    const [sid] = this.queue.splice(i, 1);
     this.running = sid;
     void this.write(sid).finally(() => {
       this.running = null;
@@ -235,6 +265,7 @@ export class Writer {
     options.abortController = ac;
     this.abort = ac;
     const started = this.now();
+    this.last.set(sid, started); // the spacing counts from a call that started (next)
     let r: OneShot;
     try {
       r = await oneShot((this.opts.sdk ?? realSdk).query, buildPrompt(title, turns, this.src.work?.(sid) ?? []), options);

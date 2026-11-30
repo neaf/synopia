@@ -20,6 +20,7 @@ import { applyFolders, applyCompletion, applyFolderState, foldersAgain } from ".
 import { renderAll } from "./keys.js";
 import { applyMcp, mcpAgain } from "./mcp-panel.js";
 import { applyCreds } from "./creds-line.js";
+import { renderMemLine } from "./mem-line.js";
 import { setMode } from "./mode.js";
 import { toast } from "./toast.js";
 import { onThemeChange } from "./theme-switch.js";
@@ -46,6 +47,7 @@ function onMessage(m) {
       state.applyHello(m); ui.applyHello(m.ui); state.pickCurrent(); // the stored ui state first: no default view flashes
       transcript.clearAsked(); recentAgain(); foldersAgain(); mcpAgain(); // requests sent before a drop get no reply: ask again
       showUpdate(m.update);
+      state.applyMemory({ low: false, total: 0 }); renderMemLine(); // a `memory` frame follows hello while memory is low
       /* a reconnect onto the view on screen: it keeps its log until its reset comes, so the log never blanks
          for a frame (hello has no items) and the message box stays as it was */
       const before = state.mounted, stays = !!before && before === `${state.current}|${state.view || ""}`;
@@ -63,6 +65,7 @@ function onMessage(m) {
       if (want.open === m.id) { want.open = null; state.select(m.id); renderAll(); break; } // opened from the Open list
       if (!state.current) state.pickCurrent();
       syncPrompt(); syncTakeover(); syncGone(); // the turn ended under the "Interrupt?" or "Send to background?" prompt
+      if (state.memory.low && state.memory.sid === m.id) renderMemLine(); // the largest session's title
       if (!had || !state.mounted) { renderAll(); break; }
       render("side", ...(isCurrent(m.id) ? ["header", "log", "card", "rail"] : []));
       break;
@@ -139,6 +142,7 @@ function onMessage(m) {
     case "recent": applyRecent(m); break;
     case "mcp": applyMcp(m); break;
     case "harness": state.applyHarness(m); render("card"); break; // the rules line or card (rules.js)
+    case "memory": state.applyMemory(m); renderMemLine(); break; // the warning line above the session list (mem-line.js)
     case "creds": applyCreds(m); render(state.view?.startsWith("creds:") ? "conv" : "card", "rail", "header", "log"); break; // the dock's credential line (creds-line.js) a refresh's shell view goes with its run
     case "folders": applyFolders(m); break;
     case "completion": applyCompletion(m); break;
@@ -196,9 +200,11 @@ setInterval(() => {
   const due = state.data.filter(s => rail.cardsDue(s, was, now)), s = state.cur();
   if (due.length) render("side");
   if (s && due.some(x => x.id === s.id)) render("rail");
-  document.querySelectorAll("[data-live]").forEach(el => { el.textContent = format.tookLive(now - new Date(el.dataset.live)); });
-  document.querySelectorAll("[data-age]").forEach(el => { el.textContent = format.dur(+el.dataset.age); });
-  document.querySelectorAll("[data-until]").forEach(el => { el.textContent = format.left(+el.dataset.until); });
+  /* a text that reads the same is left alone: no mutation, no restyle */
+  const put = (el, text) => { if (el.textContent !== text) el.textContent = text; };
+  document.querySelectorAll("[data-live]").forEach(el => put(el, format.tookLive(now - new Date(el.dataset.live))));
+  document.querySelectorAll("[data-age]").forEach(el => put(el, format.dur(+el.dataset.age)));
+  document.querySelectorAll("[data-until]").forEach(el => put(el, format.left(+el.dataset.until)));
 }, 1000);
 
 renderAll();

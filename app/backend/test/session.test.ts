@@ -8,8 +8,8 @@ import path from 'node:path';
 import { Transcripts } from '../src/transcripts.ts';
 import { Publisher } from '../src/publisher.ts';
 import { Sessions } from '../src/sessions.ts';
-import { resolveModel } from '../src/session.ts';
-import type { Harness, TerminalSource } from '../src/session.ts';
+import { IDLE_AWAY_MS, IDLE_MS, IDLE_PRESSED_MS, idleTime, resolveModel } from '../src/session.ts';
+import type { Harness, IdleClass, TerminalSource } from '../src/session.ts';
 import type { Terminal } from '../src/cli-terminals.ts';
 import { MAX_TOTAL_IMAGE_BYTES, imageError } from '../src/sdk.ts';
 import { emit, fakeQuery } from './support/fake-query.ts';
@@ -24,7 +24,7 @@ const RESULT = { type: 'result', subtype: 'success', is_error: false, terminal_r
 const term = (pid = 777): Terminal => ({ pid, sessionId: SID, procStart: 'Tue Nov 24 10:02:03 2026', cwd: '/tmp/x', status: 'busy', statusUpdatedAt: 1 });
 
 // `confirm`: the start check's answer, resolved by the test.
-function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSignedOut?: (sid: string, cwd: string, on: boolean) => void; harness?: () => Harness } = {}) {
+function setup(o: { idleMs?: number; idleClass?: (sid: string) => IdleClass; open?: string[]; confirm?: boolean; onSignedOut?: (sid: string, cwd: string, on: boolean) => void; harness?: () => Harness } = {}) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'synopia-session-'));
   const claudeDir = path.join(root, 'claude');
   const cwd = path.join(root, 'scratch');
@@ -48,7 +48,7 @@ function setup(o: { idleMs?: number; open?: string[]; confirm?: boolean; onSigne
     ...(o.confirm ? { confirm: () => new Promise<Terminal | null>((r) => checks.push(r)) } : {}),
   };
   const log = (e: string, f: Record<string, unknown> = {}) => { logs.push(e); fields.push([e, f]); };
-  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root, idleMs: o.idleMs, terminals, log, onSignedOut: o.onSignedOut, harness: o.harness });
+  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root, idleMs: o.idleMs, idleClass: o.idleClass, terminals, log, onSignedOut: o.onSignedOut, harness: o.harness });
   sessions.start();
   const take = (t: string) => { const out = got.filter((m) => m.t === t); for (const m of out) got.splice(got.indexOf(m), 1); return out; };
   const last = () => [...got].reverse().find((m) => m.t === 'session' && m.id === SID) as { state: { status: string; word: string; detail: Record<string, unknown> } } | undefined;
@@ -120,6 +120,31 @@ test('session: idle, running, ending at the idle end, idle at the exit, then run
   assert.equal(t.s().phase, 'running');
   assert.equal(t.q.calls.length, 2);
   assert.equal(t.q.calls[1].options.resume, SID);
+  t.sessions.stop();
+});
+
+test('idle end by view and pressure (2026-11-30): 30 min in view, 10 not, 2 under pressure; a shorter idleMs caps all', () => {
+  assert.deepEqual([IDLE_MS, IDLE_AWAY_MS, IDLE_PRESSED_MS].map((ms) => ms / 60_000), [30, 10, 2]);
+  assert.deepEqual((['view', 'away', 'pressed'] as const).map((c) => idleTime(IDLE_MS, c) / 60_000), [30, 10, 2]);
+  assert.deepEqual((['view', 'away', 'pressed'] as const).map((c) => idleTime(30, c)), [30, 30, 30]);
+});
+
+test('session: the idle end follows its class, counted from the turn\'s end when the class changes (2026-11-30)', async () => {
+  let cls: IdleClass = 'view';
+  const asked: string[] = [];
+  const t = setup({ idleMs: 120, idleClass: (sid) => { asked.push(sid); return cls; } });
+  const s = t.sessions.get(SID)!;
+  s.send('one');
+  emit(t.q.calls[0], RESULT);
+  await tick(40);
+  assert.equal(t.q.calls[0].out.ended, false, 'in view: 120 ms');
+  assert.ok(asked.includes(SID), 'its class was asked');
+  cls = 'away';
+  t.sessions.idleChanged(); // away is capped by the same 120 ms here: the time still counts from the turn's end
+  await tick(40);
+  assert.equal(t.q.calls[0].out.ended, false);
+  await tick(70);
+  assert.equal(t.q.calls[0].out.ended, true, 'ended 120 ms after the turn, not after the change');
   t.sessions.stop();
 });
 

@@ -201,6 +201,7 @@ Source: capture by a spike script (removed from the repo; `prototype/menu.js` ke
 | `system/background_tasks_changed` | the list of background tasks | `session.ts` `onMessage` |
 | `tool_progress` | elapsed seconds of a running tool, no output | `publisher.ts` `toolProgress` |
 | `stream_event` | partial text; `message_start` id equals the assistant `message.id` | `session.ts` `StreamPreview` |
+| `assistant`, `user` | `SDKAssistantMessage` (`message.content` with `tool_use` blocks: `id`, `name`), `SDKUserMessage` (`tool_result` blocks: `tool_use_id`), a subagent's too (`parent_tool_use_id`); read only for a Bash call's start and end, which make the detached scan look at once (2026-11-30, FR-RES-05); the transcript carries the content | `session.ts` `noteBash` |
 | `result` | turn end: `subtype`, `terminal_reason`, `permission_denials`, `user_message_uuids` | `status.ts` |
 
 - Subagent messages carry `parent_tool_use_id` and `agent_id`. Subagent text isn't streamed unless `forwardSubagentText` is set.

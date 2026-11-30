@@ -35,13 +35,14 @@
 #   app/web/dev/cdp/run.sh harness the rules line and card (R3.17, R5.17, FR-HAR-05 to -07) with an invented bundle and the scripted assessment: the grey line, the card in place, one conflict at a time, Esc, /rules, a folder's AGENTS.md compared at its first process start, the merged wording edited, the decisions in the next process's append, /rules listing every finding and a clash, a changed decision, a question card taking the dock, dark mode, with shots
 #   app/web/dev/cdp/run.sh schedule  scheduled tasks (R7.1, 2026-11-30): a still line per task in the panel's tree with its clock and its schedule in words, the sidebar's mirror, the one-shot's turn with no message of yours (the task's line in the log, Claude's reply, "Worked for"), its line gone after, none left: no panel, with shots
 #   app/web/dev/cdp/run.sh detached  detached processes (R7.1, R7.2, 2026-11-30): two real `nohup … &` jobs the scripted SDK's Bash steps leave running are cards marked "detached" with a moving mark and sidebar sub-lines, a foreground one never shows; the file one's view is a read-only terminal growing with its file, the /dev/null one's says so; x, x stops one (Past: "detached, stopped"); after a backend restart the other is found again and stopped; it kills what it started, with shots
+#   app/web/dev/cdp/run.sh resources  the page's idle work and memory (2026-11-30): every running mark animated as a box, never a shape inside an <svg>; the ticker touches only text that changes; the main thread's idle work bounded; a session's memory in its header, the warning line under pressure with the largest session, gone after, with a shot
 # SYNOPIA_CDP_THEME=dark run.sh <name|all> runs any check with the system appearance dark (the page follows it).
 # Each run starts its own headless Chrome (its own profile, a debugging port Chrome picks) and its own backend
 # (a port it picks), so runs in parallel and the app you have open never meet; both stop on exit, Ctrl-C
 # included. Prints "N/M pass" and the failures; exits nonzero on a failure.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-SUITES=(dnd keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables scroll stream agenttools sendnow mcp creds find harness schedule detached)
+SUITES=(dnd keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables scroll stream agenttools sendnow mcp creds find harness schedule detached resources)
 name="${1:-}"
 
 if [ "$name" = all ]; then
@@ -121,7 +122,7 @@ runCheck "$here/$name.mjs" "$(cat "$state/url")" "$state" "$fix"; code=$?
 case $name in
   menu) echo "picker shot: $state/menu-picker.png" ;; earlier) echo "link shot: $state/earlier-link.png" ;;
   states) echo "shots: $state/states-*.png" ;; files) echo "shot: $state/files-changed.png" ;; steps) echo "shots: $state/steps*.png" ;;
-  extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached) echo "shots: $state/$name-*.png" ;;
+  extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached|resources) echo "shots: $state/$name-*.png" ;;
 esac
 if [ "$name" = dnd ]; then stop; start; runCheck "$here/dnd.mjs" "$(cat "$state/url")" "$state" after-restart || code=1; fi
 # the detached check's second phase, always: the job left running is found again after the restart, and it kills what it started

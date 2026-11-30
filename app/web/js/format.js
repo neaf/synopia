@@ -32,6 +32,11 @@ export function ago(ms) {
   const m = Math.max(0, Math.round((Date.now() - ms) / 60000)), d = Math.floor(m / 1440);
   return m < 60 ? `${m} min ago` : m < 1440 ? `${Math.floor(m / 60)} h ago` : d <= 60 ? `${d} d ago` : `${Math.floor(d / 30)} mo ago`;
 }
+/* memory (resources.ts, 2026-11-30): "640 MB" under 1 GB (binary units, as Activity Monitor shows them), else "2.9 GB" */
+export function bytes(n) {
+  const MB = 1024 * 1024, GB = 1024 * MB;
+  return n < GB ? `${Math.round(n / (10 * MB)) * 10} MB` : `${(n / GB).toFixed(1)} GB`;
+}
 /* a countdown to a time (ms), the rate-limit retry: "in 38s", then "now" */
 export const left = at => { const s = Math.round((at - Date.now()) / 1000); return s > 0 ? `in ${s}s` : "now"; };
 

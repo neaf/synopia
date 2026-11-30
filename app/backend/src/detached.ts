@@ -3,7 +3,7 @@
 // background panel while it runs and survives Synopia's and Claude's restarts.
 // - Every Claude Code process Synopia starts for a session carries MARK=<session id> in its environment
 //   (sdk.ts buildOptions); its children inherit it, and `nohup` and `&` keep it.
-// - Each SCAN_MS this lists the user's processes with the mark (macos.ts procsWithEnv) and finds, for each
+// - Each scan (SCAN_MS while Bash calls run, SLOW_SCAN_MS otherwise, below) lists the user's processes with the mark (macos.ts procsWithEnv) and finds, for each
 //   marked one, its top-level job: the ancestor whose parent is launchd (pid 1), reached through marked
 //   processes and ones whose environment `ps` hides (shells, docs/macOS.md). While its Bash call runs, a job is
 //   under the call's shell, the CLI and this daemon; the session's own Claude Code, its tool calls' shells,
@@ -26,7 +26,11 @@ import type { Term, Terms } from './terms.ts';
 import type { Log } from './log.ts';
 
 export const MARK = 'SYNOPIA_SESSION';
+// The scan (2026-11-30, the resource plan, option A): every SCAN_MS while a session's Bash call started or ended
+// in the last BUSY_MS, and at once on each (`bash`), as jobs start from Bash calls; else every SLOW_SCAN_MS.
 export const SCAN_MS = 3000;
+export const SLOW_SCAN_MS = 15_000;
+export const BUSY_MS = 60_000;
 export const FILE_MS = 1000;
 export const STOP_KILL_MS = 3000;
 export const ENDED_KEPT = 10; // ended runs kept per session, newest
@@ -53,7 +57,7 @@ export type DetachedOptions = {
   changed?: (sid: string) => void;
   isClaude?: (command: string) => boolean; // an orphaned Claude Code
   self?: number; // this daemon's pid: what runs under it isn't detached
-  scanMs?: number; fileMs?: number; killMs?: number; // 0: no timer (tests call scan and readFiles)
+  scanMs?: number; slowMs?: number; busyMs?: number; fileMs?: number; killMs?: number; // 0: no timer (tests call scan and readFiles)
   log?: Log;
 };
 
@@ -63,21 +67,49 @@ export class Detached {
   private last: Proc[] = [];
   private timers: NodeJS.Timeout[] = [];
   private scanning: Promise<void> | null = null;
+  private next: NodeJS.Timeout | null = null; // the next scan
+  private bashAt = -Infinity; // when a Bash call last started or ended
+  private running = false;
 
   constructor(o: DetachedOptions = {}) {
     this.o = o;
   }
 
   start(): void {
-    const every = (ms: number, f: () => void) => { if (ms > 0) { const h = setInterval(f, ms); h.unref?.(); this.timers.push(h); } };
-    every(this.o.scanMs ?? SCAN_MS, () => void this.scan());
-    every(this.o.fileMs ?? FILE_MS, () => void this.readFiles());
-    void this.scan();
+    this.running = true;
+    const file = this.o.fileMs ?? FILE_MS;
+    if (file > 0) { const h = setInterval(() => void this.readFiles(), file); h.unref?.(); this.timers.push(h); }
+    void this.scan().finally(() => this.schedule());
   }
 
   stop(): void {
+    this.running = false;
     for (const h of this.timers) clearInterval(h);
     this.timers = [];
+    if (this.next) clearTimeout(this.next);
+    this.next = null;
+  }
+
+  // A session's Bash call started or ended: scan now, then at the fast pace for BUSY_MS.
+  bash(): void {
+    this.bashAt = (this.o.now ?? Date.now)();
+    if (!this.running) return;
+    void this.scan().finally(() => this.schedule());
+  }
+
+  // How long until the next scan: fast while a Bash call was seen lately, else slow.
+  get pace(): number {
+    const busy = (this.o.now ?? Date.now)() - this.bashAt < (this.o.busyMs ?? BUSY_MS);
+    return busy ? this.o.scanMs ?? SCAN_MS : this.o.slowMs ?? SLOW_SCAN_MS;
+  }
+
+  private schedule(): void {
+    if (this.next) clearTimeout(this.next);
+    this.next = null;
+    const ms = this.pace;
+    if (!this.running || !(ms > 0) || this.o.scanMs === 0) return;
+    this.next = setTimeout(() => { this.next = null; void this.scan().finally(() => this.schedule()); }, ms);
+    this.next.unref?.();
   }
 
   // A session's runs, oldest first.

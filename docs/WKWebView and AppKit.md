@@ -56,9 +56,16 @@ WKWebView shows no `alert()` or `confirm()` itself: without a `WKUIDelegate` `ru
 
 - Symptom: running marks jump back to phase 0 every few seconds.
 - Cause: an `innerHTML` render makes new elements, and a new element's CSS animation starts at 0.
-- Workaround: pin every mark animation (inside `.ind`) to the document timeline's origin, `CSSAnimation.startTime = 0`, from a document-wide `MutationObserver` (once per frame) and an `animationstart` listener. Layout tweens keep their own timing.
-- Code: `marks.js` `syncMarks`.
+- Workaround: pin every mark animation (inside `.ind`) to the document timeline's origin, `CSSAnimation.startTime = 0`, from a document-wide `MutationObserver` (once per frame, and only when a mutation added a mark, 2026-11-30) and an `animationstart` listener. Layout tweens keep their own timing.
+- Code: `marks.js` `syncMarks`, `addsMark`.
 - Related: `getAnimations()` on a detached node is empty, so a tween is cancelled after reinserting the node; `currentTime` on a new animation waits a frame, `startTime` doesn't. Code: `tween.js` `lineTweens`.
+
+### Quirk: marks move as boxes
+
+- Symptom: the web view (WebContent) used 10 % of a core in a 2 s sample and 17 % on average since launch (2026-11-30, the resource plan), with only marks moving.
+- Cause: every running mark turned a shape inside its `<svg>` (a `<circle>` or `<g>` with `animation: spin`, a `<line>` with `bounce`). WebKit runs a transform animation on the compositor only for an element with a layer of its own, a CSS box; a shape inside an `<svg>` has none, so each frame restyles and repaints the mark on the main thread, for every mark in the sidebar, the panel and the log, 60 times a second. `unverified` in the app's WKWebView: the scripted check that would show it needs a window on screen and was not run. chrome-headless-shell composites both kinds (1.2 style recalcs a second either way), so a page check can't measure it.
+- Workaround: the moving part of each mark is an `<svg>` of its own, stacked on the still part in the same 1em box (`.ind > *` share one grid cell), with the animation on that `<svg>` element. The shell's underscore moves about its left end, `transform-origin: 53.333% 79.167%` of the 12-unit box, and its 2.44-unit step is `.2033em`. The look is the same. Also the 1 s ticker writes a span only when its text changes, so a still page mutates nothing.
+- Code: `marks.js` `MOVE`, `app.css` `.ind .rot`, `.ind .bounce`, `main.js` the ticker's `put`. Test: the `resources` page check (every running mark animated as a box; nothing but changed ticking spans mutates over 3 s idle; main-thread work under 50 ms a second).
 
 ### Quirk: a re-render loses open state
 

@@ -94,7 +94,7 @@ test('history: the writer keeps a new title only when it changed, the newest 50'
   const q = fakeQuery({ onInput: (c) => emit(c, result(JSON.stringify({ title: replies[n++], now: 'Now' }))) });
   let clock = 1000;
   const w = new Writer({
-    store, stateDir: dir, sdk: q.sdk, debounceMs: 1, now: () => clock++,
+    store, stateDir: dir, sdk: q.sdk, debounceMs: 1, spacingMs: 0, now: () => clock++,
     source: { title: () => 'x', turns: () => [{ you: 'a', claude: 'b' }], resolve: (s) => s, changed: () => {} },
   });
   for (let i = 0; i < 3; i++) {

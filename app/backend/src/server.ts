@@ -37,6 +37,9 @@ export type ServerOptions = {
   quitCheck: () => QuitCheck;
   // GET /api/badge: the Dock badge's count, polled by the shell (R2.6).
   badge?: () => number;
+  // The same poll carries the shell's report of the Mac (2026-11-30): `pressure` (normal, warning, critical),
+  // `thermal` (nominal, fair, serious, critical), `front` (1 or 0); resources.ts takes it.
+  host?: (q: URLSearchParams) => void;
   // POST /api/stop: "Stop All Work". Called once the 200 has gone out.
   onStop?: () => void;
   // POST /api/restart: "Restart Backend Now…", a handover to a new daemon. Called once the 200 has gone out.
@@ -175,6 +178,7 @@ export async function startServer(opts: ServerOptions): Promise<Server> {
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/badge' && opts.badge) {
+        opts.host?.(url.searchParams);
         res.writeHead(200, { 'Content-Type': TYPES['.json'] });
         res.end(JSON.stringify({ badge: opts.badge() }));
         return;

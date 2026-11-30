@@ -4,7 +4,12 @@
    variables, which the sidebar and dark mode set brighter (app.css, dark.css). */
 const RL = '<svg viewBox="0 0 12 12" class="rl"><circle cx="6" cy="6" r="4.9" fill="none" stroke-width="2" pathLength="24" stroke-dasharray="3.6 2.4"/></svg>';
 const SVG = '<svg class="k" viewBox="0 0 12 12" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
-const WORK = SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-C6E9D0)" stroke-width="1.8"/><circle cx="6" cy="6" r="4.8" stroke="var(--mk-1A7F37)" stroke-width="1.8" pathLength="4" stroke-dasharray="1.6 2.4" class="rot" style="--d:var(--mark-period)"/><circle cx="6" cy="6" r="1.8" fill="var(--mk-1A7F37)"/></svg>';
+/* A moving part is an <svg> of its own, stacked on the still one in the same 1em box, and the animation is on that
+   <svg>, a CSS box: WebKit can run a transform animation of a box on the compositor, but a shape inside an <svg>
+   restyles and repaints on the main thread every frame (docs/WKWebView and AppKit.md, "Marks move as boxes"). */
+const MOVE = (cls, d) => `<svg class="k ${cls}" viewBox="0 0 12 12" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"${d ? ` style="--d:var(${d})"` : ""}>`;
+const WORK = SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-C6E9D0)" stroke-width="1.8"/><circle cx="6" cy="6" r="1.8" fill="var(--mk-1A7F37)"/></svg>'
+  + MOVE("rot", "--mark-period") + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-1A7F37)" stroke-width="1.8" pathLength="4" stroke-dasharray="1.6 2.4"/></svg>';
 /* key -> [extra class on the box, markup] */
 export const MARKS = {
   /* a session's state (status.ts sessionState `mark`) */
@@ -28,10 +33,10 @@ export const MARKS = {
   review: ['', '<i class="badge"></i><i class="badge-chk"></i>'],
   /* kinds, running: a subagent's dot in orbit, a fork's two dots parting, a shell's >_ with the underscore
      stretching, a monitor's radar hand sweeping */
-  k_sub: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-7CC48F)" stroke-width="1.6"/><g class="rot" style="--d:var(--mark-period)"><circle cx="6" cy="1.6" r="1.8" fill="var(--mk-1A7F37)"/></g></svg>'],
-  k_fork: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-E2D6F8)" stroke-width="1.4"/><g class="rot" style="--d:var(--mark-period)"><circle cx="6" cy="10.4" r="1.6" fill="var(--mk-8250DF)" transform="rotate(-50 6 6)"/></g><g class="rot rev" style="--d:var(--mark-period)"><circle cx="6" cy="10.4" r="1.6" fill="var(--mk-8250DF)" transform="rotate(50 6 6)"/></g></svg>'],
-  k_shell: ['', SVG + '<path d="M1.8 3.2 5 6 1.8 8.8" stroke="var(--mk-0B7A82)" stroke-width="1.8"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-B6E0E3)" stroke-width="1.9"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-0B7A82)" stroke-width="1.9" class="bounce"/></svg>'],
-  k_mon: ['', SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-0E6BA8)" stroke-width="1.4"/><g class="rot" style="--d:var(--mark-watch)"><path d="M6 6H1.9A4.1 4.1 0 0 1 6 1.9Z" fill="var(--mk-0E6BA8)" fill-opacity=".28" stroke="none"/><line x1="6" y1="6" x2="6" y2="2.6" stroke="var(--mk-0E6BA8)" stroke-width="1.6"/></g></svg>'],
+  k_sub: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-7CC48F)" stroke-width="1.6"/></svg>' + MOVE("rot", "--mark-period") + '<circle cx="6" cy="1.6" r="1.8" fill="var(--mk-1A7F37)"/></svg>'],
+  k_fork: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-E2D6F8)" stroke-width="1.4"/></svg>' + MOVE("rot", "--mark-period") + '<circle cx="6" cy="10.4" r="1.6" fill="var(--mk-8250DF)" transform="rotate(-50 6 6)"/></svg>' + MOVE("rot rev", "--mark-period") + '<circle cx="6" cy="10.4" r="1.6" fill="var(--mk-8250DF)" transform="rotate(50 6 6)"/></svg>'],
+  k_shell: ['', SVG + '<path d="M1.8 3.2 5 6 1.8 8.8" stroke="var(--mk-0B7A82)" stroke-width="1.8"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-B6E0E3)" stroke-width="1.9"/></svg>' + MOVE("bounce") + '<line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-0B7A82)" stroke-width="1.9"/></svg>'],
+  k_mon: ['', SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-0E6BA8)" stroke-width="1.4"/></svg>' + MOVE("rot", "--mark-watch") + '<path d="M6 6H1.9A4.1 4.1 0 0 1 6 1.9Z" fill="var(--mk-0E6BA8)" fill-opacity=".28" stroke="none"/><line x1="6" y1="6" x2="6" y2="2.6" stroke="var(--mk-0E6BA8)" stroke-width="1.6"/></svg>'],
   /* kinds, still: finished work */
   s_agent: ['', SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-1A7F37)" stroke-width="1.8"/><circle cx="6" cy="6" r="1.8" fill="var(--mk-1A7F37)"/></svg>'],
   s_sub: ['', SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-7CC48F)" stroke-width="1.6"/><circle cx="6" cy="1.6" r="1.8" fill="var(--mk-1A7F37)"/></svg>'],
@@ -75,8 +80,10 @@ function syncMarks() {
   }
 }
 let syncQueued = false;
-new MutationObserver(() => {
-  if (syncQueued) return;
+/* only when a mark came in: the ticker's text changes every second add none, and walking every animation then is waste */
+const addsMark = list => list.some(r => [...r.addedNodes].some(n => n.nodeType === 1 && (n.matches(".ind") || n.querySelector(".ind"))));
+new MutationObserver(list => {
+  if (syncQueued || !addsMark(list)) return;
   syncQueued = true;
   requestAnimationFrame(() => { syncQueued = false; syncMarks(); });
 }).observe(document.documentElement, { childList: true, subtree: true });

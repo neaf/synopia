@@ -104,12 +104,38 @@ test('options: no tools, no MCP, no hooks, its own prompt, no saved session, its
   assert.equal(o.resume, undefined);
 });
 
+test('fewer calls (2026-11-30): a session\'s next call waits for its spacing, others go meanwhile; none under pressure', async () => {
+  const dir = tmp('synopia-writer-');
+  const store = openStore(dir);
+  const q = writerFake(good);
+  const { src } = source(turns3);
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 150 });
+  w.turnEnded('s1');
+  await wait(40);
+  assert.equal(q.calls.length, 1, 'the first call goes after the debounce');
+  w.turnEnded('s1');
+  w.turnEnded('s2');
+  await wait(50);
+  assert.equal(q.calls.length, 2, 's2 went; s1 waits for its spacing');
+  await wait(120);
+  assert.equal(q.calls.length, 3, 's1 went once its spacing was over');
+  w.setPaused(true);
+  w.turnEnded('s3');
+  await wait(60);
+  assert.equal(q.calls.length, 3, 'under pressure nothing starts');
+  w.setPaused(false);
+  await wait(30);
+  assert.equal(q.calls.length, 4, 'it goes when the pressure ends');
+  w.stop();
+  store.close();
+});
+
 test('debounce: several results in a row make one call, after the quiet period', async () => {
   const dir = tmp('synopia-writer-');
   const store = openStore(dir);
   const q = writerFake(good);
   const { src, changed } = source(turns3);
-  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 30 });
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 30, spacingMs: 0 });
   w.turnEnded('s1');
   await wait(10);
   w.turnEnded('s1');
@@ -137,7 +163,7 @@ test('waiting: the same call answers it, each write anew; a failed call drops it
   let reply = JSON.stringify({ title: 'Profile the tests', now: 'Waiting for the profile', waiting: true });
   const q = writerFake(() => reply);
   const { src, changed } = source(turns3);
-  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   const write = async () => { w.turnEnded('s1'); await wait(40); };
   await write();
   assert.equal(store.state.written.s1.waiting, true);
@@ -161,7 +187,7 @@ test('a bad reply is ignored and keeps the text written before', async () => {
   store.state.written.s1 = { title: 'Kept', now: 'Kept now', at: 1 };
   const q = writerFake(() => 'I cannot do that.');
   const { src, changed } = source(turns3);
-  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   w.turnEnded('s1');
   await wait(40);
   assert.equal(q.calls.length, 1);
@@ -177,7 +203,7 @@ test('an error result is logged as a failed call, not as a bad reply', async () 
   store.state.written.s1 = { title: 'Kept', now: 'Kept now', at: 1 };
   const logs: [string, unknown][] = [];
   const q = fakeQuery({ onInput: (c) => { emit(c, { type: 'assistant', error: 'authentication_failed', message: { content: [] } }); emit(c, result('', 'error_during_execution')); } });
-  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, log: (e, f) => logs.push([e, f]) });
+  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0, log: (e, f) => logs.push([e, f]) });
   w.turnEnded('s1');
   await wait(40);
   const failed = logs.find(([e]) => e === 'writer.failed')?.[1] as Record<string, unknown> | undefined;
@@ -194,7 +220,7 @@ test('no scratch folder: logged as a failed call with its code, no call, and the
   fs.writeFileSync(path.join(dir, 'writer'), 'a file where the folder goes');
   const logs: [string, Record<string, unknown>][] = [];
   const q = writerFake(good);
-  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, log: (e, f) => logs.push([e, f as Record<string, unknown>]) });
+  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0, log: (e, f) => logs.push([e, f as Record<string, unknown>]) });
   w.turnEnded('s1');
   await wait(40);
   assert.deepEqual(logs.find(([e]) => e === 'writer.failed')?.[1], { sid: 's1', error: 'EEXIST' });
@@ -213,14 +239,14 @@ test('on open: written once when nothing is stored, not when text is', async () 
   store.state.written.has = { title: 'T', now: 'N', at: 1 };
   const q = writerFake(good);
   const { src } = source(turns3);
-  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   w.opened('has');
   w.opened('none');
   await wait(40);
   assert.equal(q.calls.length, 1);
   assert.ok(store.state.written.none);
   // an empty session or a closed one isn't written
-  const empty = new Writer({ store, source: source([]).src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const empty = new Writer({ store, source: source([]).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   empty.turnEnded('e');
   w.turnEnded('gone');
   await wait(40);
@@ -236,7 +262,7 @@ test('a seeded first title (start_session, R3.15) shows until the writer replace
   seedTitle(store, 's1', 'Next steps', 5);
   assert.deepEqual(store.state.written.s1, { title: 'Next steps', at: 5, history: [{ title: 'Next steps', at: 5 }] }, 'written text, no Now line');
   const q = writerFake(good);
-  const w = new Writer({ store, source: source(turns3, 'Next steps').src, stateDir: dir, sdk: q.sdk, debounceMs: 5, now: () => 9 });
+  const w = new Writer({ store, source: source(turns3, 'Next steps').src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0, now: () => 9 });
   w.opened('s1');
   await wait(30);
   assert.equal(q.calls.length, 0, 'stored text: no call on open');
@@ -260,7 +286,7 @@ test('a turn that ends during a call writes again afterwards', async () => {
     await new Promise<void>((r) => (release = r));
     emit(c, result(good()));
   } });
-  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   w.turnEnded('s1');
   await wait(20);
   assert.equal(calls.length, 1);
@@ -282,7 +308,7 @@ test('a background item ending writes again after the debounce, with the work as
   const q = writerFake(good);
   const { src } = source(turns3);
   let work = ['shell “npm test”: running'];
-  const w = new Writer({ store, source: { ...src, work: () => work }, stateDir: dir, sdk: q.sdk, debounceMs: 30 });
+  const w = new Writer({ store, source: { ...src, work: () => work }, stateDir: dir, sdk: q.sdk, debounceMs: 30, spacingMs: 0 });
   w.turnEnded('s1');
   await wait(10);
   work = ['shell “npm test”: killed'];
@@ -307,7 +333,7 @@ test('a card appearing or answered writes again after the debounce, with the car
   const q = writerFake(good);
   const { src } = source(turns3);
   let work = ['card waiting for you: question “Which layout?”'];
-  const w = new Writer({ store, source: { ...src, work: () => work }, stateDir: dir, sdk: q.sdk, debounceMs: 30 });
+  const w = new Writer({ store, source: { ...src, work: () => work }, stateDir: dir, sdk: q.sdk, debounceMs: 30, spacingMs: 0 });
   w.waitingChanged('s1');
   await wait(80);
   assert.equal(q.calls.length, 1);
@@ -332,7 +358,7 @@ test('stop aborts the running call, and nothing is written from it (L8)', async 
   let signal: AbortSignal | undefined;
   // never replies; the abort ends the fake's stream with an error
   const q = fakeQuery({ onInput: (c) => { signal = c.options.abortController?.signal; return new Promise<void>(() => {}); } });
-  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5 });
+  const w = new Writer({ store, source: source(turns3).src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 0 });
   w.turnEnded('s1');
   await wait(20);
   assert.equal(signal?.aborted, false);

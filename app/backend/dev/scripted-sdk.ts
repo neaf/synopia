@@ -471,12 +471,18 @@ class ScriptedSession implements QueryLike {
     if (step.call) return { answer: this.call(step.call, t) };
     if (step.bash !== undefined) {
       const cmd = step.bash;
-      return { answer: new Promise<void>((done) => {
+      // the SDK messages the CLI yields around a Bash call: its tool_use, then its tool_result (sdk.d.ts
+      // SDKAssistantMessage, SDKUserMessage); the transcript gets no record of it
+      const tu = `toolu_${randomUUID().slice(0, 8)}`;
+      const msg = (type: string, content: unknown[]) => ({ type, message: { role: type, content }, parent_tool_use_id: null, uuid: randomUUID(), session_id: this.sid } as unknown as SDKMessage);
+      await this.out.deliver(msg('assistant', [{ type: 'tool_use', id: tu, name: 'Bash', input: { command: cmd } }]));
+      const ran = new Promise<void>((done) => {
         const env = Object.fromEntries(Object.entries(this.options.env ?? process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
         const c = spawn('/bin/sh', ['-c', cmd], { cwd: this.cwd || undefined, env, stdio: 'ignore' });
         c.on('exit', () => done());
         c.on('error', () => done());
-      }) };
+      });
+      return { answer: ran.then(() => this.out.deliver(msg('user', [{ type: 'tool_result', tool_use_id: tu, content: '' }]))) };
     }
     return { answer: null };
   }

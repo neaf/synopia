@@ -29,6 +29,7 @@ import type { Log } from './log.ts';
 import { nullLog } from './log.ts';
 import { find } from './find.ts';
 import type { Assessor } from './assess.ts';
+import type { Resources } from './resources.ts';
 
 export const STOPPING = 'Synopia is restarting, so that wasn\'t done. Do it again in a moment.';
 export const FAILED = 'Something went wrong in Synopia, so that wasn\'t done. backend.log has the details.';
@@ -54,6 +55,7 @@ export type RouterOptions = {
   dryRun?: boolean; // `open` logs and opens nothing (checks)
   fileRefs?: FileRefs; // paths named in replies (R5.9): `resolvePaths`
   assessor?: Assessor; // the rules assessment (R3.17, FR-HAR-05 to -07); none without --harness
+  resources?: Pick<Resources, 'viewed'>; // the session in view (2026-11-30): its priority and idle end
 };
 
 type Msg = { t: string; [k: string]: unknown };
@@ -164,6 +166,7 @@ export class Router {
         void publisher.view(client, sid, agent(m), str(m.from), str(m.bg));
         if (!agent(m) && !str(m.bg)) sessions.get(sid)?.checkFolder(); // the session you chose: its folder gone or not (R3.11)
         const folder = publisher.meta(sid)?.cwd, s = sessions.get(sid);
+        if (s) this.o.resources?.viewed(sid); // the session in view: normal priority, the longer idle end
         if (folder && s) void menus.viewed(client, folder, s.cwd, s.menuSource());
         // the folder's rules frame (assess.ts): its files read afresh, no call
         if (folder && !agent(m) && !str(m.bg)) void this.o.assessor?.viewed(folder).then((f) => publisher.reply(client, f), (e) => log('assess.viewFailed', { error: String((e as Error)?.name ?? 'error') }));

@@ -254,6 +254,12 @@ export class SessionProcess {
   private taken: Promise<Member[]> | null = null;
   private closing: Promise<Ended | null> | null = null;
   capabilities: string[] = []; // from system/init
+
+  // The spawned CLI's pid while it runs (resources.ts reads its tree), null before the spawn and under a fake query.
+  get cliPid(): number | null {
+    return this.cliExited ? null : this.pid;
+  }
+  private cliExited = false;
   done = false;
 
   constructor(start: StartOptions, events: ProcessEvents, queryFn: QueryFn = realSdk.query, reaper: Reaper = theReaper) {
@@ -365,6 +371,7 @@ export class SessionProcess {
   // The CLI exited. After the idle end, what it left of its tree ends too.
   private exited(pid: number): void {
     this.reaper.disown(pid);
+    this.cliExited = true;
     const taken = this.taken;
     if (!taken || this.closing) return;
     void this.reaper.track(taken.then((t) => this.reaper.end(t.slice(1))));

@@ -17,7 +17,7 @@ import type { Sdk } from './sdk.ts';
 import { restored } from './status.ts';
 import type { Running, StatusEntry, Timer } from './status.ts';
 import { IDLE_MS, Session, UUID } from './session.ts';
-import type { Harness, SendResult, TerminalSource } from './session.ts';
+import type { Harness, IdleClass, SendResult, TerminalSource } from './session.ts';
 import type { PluginError } from './sdk.ts';
 import type { Transcripts } from './transcripts.ts';
 import type { Publisher } from './publisher.ts';
@@ -51,6 +51,9 @@ export type SessionsOptions = {
   now?: () => number;
   timer?: Timer; // the status's stale timer, on the same clock as `now` (the scripted SDK moves both)
   idleMs?: number;
+  // Which idle end applies to a session now (resources.ts), and one of its Bash calls started or ended (detached.ts).
+  idleClass?: (sid: string) => IdleClass;
+  onBash?: (sid: string) => void;
   // The writer: a session's turn ended, and a stored session was opened.
   onTurnEnded?: (sid: string) => void;
   onOpened?: (sid: string) => void;
@@ -133,6 +136,16 @@ export class Sessions {
     const placeholders = [...this.live.values()].filter((s) => s.placeholder)
       .map((s) => ({ id: s.id, cwd: s.cwd, openedAt: 0, closedAt: null }));
     return [...this.store.state.open, ...placeholders];
+  }
+
+  // Each open session's process pid (resources.ts: the root of its tree), null with none.
+  pids(): { sid: string; pid: number | null }[] {
+    return [...this.live.values()].map((s) => ({ sid: s.id, pid: s.pid }));
+  }
+
+  // The idle class changed for some (the view moved, memory pressure began or ended): each armed idle end counts again.
+  idleChanged(): void {
+    for (const s of this.live.values()) s.idleChanged();
   }
 
   // The sessions with a running turn, for the quit check.
@@ -348,7 +361,7 @@ export class Sessions {
   private add(id: string, cwd: string, placeholder: boolean, init: StatusEntry | null): Session {
     const s = new Session(id, cwd, placeholder, init, {
       store: this.store, transcripts: this.transcripts, publisher: this.publisher, log: this.log, sdk: this.opts.sdk ?? realSdk, terminals: this.opts.terminals ?? null,
-      now: this.now, timer: this.opts.timer, idleMs: this.opts.idleMs ?? IDLE_MS, tilde: (p) => this.tilde(p),
+      now: this.now, timer: this.opts.timer, idleMs: this.opts.idleMs ?? IDLE_MS, idleClass: this.opts.idleClass, onBash: this.opts.onBash, tilde: (p) => this.tilde(p),
       isDir: (p) => Boolean(this.opts.pretendFolder?.(p)) || isDir(p),
       onTurnEnded: this.opts.onTurnEnded, onWaiting: this.opts.onWaiting, onCommands: this.opts.onCommands,
       onSignedOut: (x, on) => this.opts.onSignedOut?.(x.id, x.cwd, on),

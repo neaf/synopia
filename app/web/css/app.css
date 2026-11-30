@@ -476,6 +476,8 @@ body[data-mode] .composer.asking > .g { color: var(--ink); }
 .composer.gone .gone-line { display: block; }
 .composer.gone textarea, .composer.gone .attach { display: none; }
 .c-meta .gone { color: var(--ink-2); }
+/* the session's memory (2026-11-30): the header's quiet facts, same grey */
+.c-meta .c-mem { white-space: nowrap; }
 
 /* background work panel, like a play queue turned upside down:
    past work fades into the top edge, what runs now sits at the bottom, the main conversation anchors it */
@@ -650,19 +652,21 @@ body:not(.is-dragging) .g-empty { display: none; }
 /* a fired task's prompt in the log: the task's line, its clock in the gutter, not your band */
 .ln.sched .md { color: var(--ink-2); }
 
-/* SVG kind marks */
+/* SVG kind marks. A moving part is an <svg> box of its own over the still one (marks.js MOVE): the animation is on
+   the box, which the compositor can run, never on a shape inside an <svg> */
 .ind svg.k { width: 1em; height: 1em; display: block; overflow: visible; }
-.ind .rot { transform-box: view-box; transform-origin: 50% 50%; animation: spin var(--d, 1s) linear infinite; }
+.ind .rot { transform-origin: 50% 50%; animation: spin var(--d, 1s) linear infinite; }
 .ind .rev { animation-direction: reverse; }
-/* shell: the underscore stretches right, shrinks from the left, stretches back left; linear, so it never stops */
+/* shell: the underscore stretches right, shrinks from the left, stretches back left; linear, so it never stops.
+   The box is the 12-unit view box, so the underscore's left end (6.4, 9.5) is the origin and 2.44 units are .2033em */
 @keyframes bounce {
   0%   { transform: translateX(0) scaleX(.42); }
   25%  { transform: translateX(0) scaleX(1); }
-  50%  { transform: translateX(2.44px) scaleX(.42); }
+  50%  { transform: translateX(.2033em) scaleX(.42); }
   75%  { transform: translateX(0) scaleX(1); }
   100% { transform: translateX(0) scaleX(.42); }
 }
-.ind .bounce { transform-box: fill-box; transform-origin: 0 50%; animation: bounce var(--mark-period) linear infinite; }
+.ind .bounce { transform-origin: 53.333% 79.167%; animation: bounce var(--mark-period) linear infinite; }
 @media (prefers-reduced-motion: reduce) { .ind .rot, .ind .bounce { animation: none; } }
 
 /* groups as a tree: a heading, sessions indented under it with thin guides; a hairline between every two sessions */
@@ -740,6 +744,9 @@ body:not(.is-dragging) .g-empty { display: none; }
 .side-foot { flex-wrap: wrap; row-gap: 7px; }
 .side-foot .upd { flex: 1 0 100%; }
 .side-head h1 { color: #F0F6FC; }
+/* memory is low (mem-line.js, 2026-11-30): one still line above the sessions, the sidebar's amber, the words carry it */
+.mem-low { margin: 0; padding: 0 12.5px 7px; font-size: 11px; line-height: 15px; color: #E3B341; border-right: 1px solid #22272E; }
+.mem-low .t { color: #CDD9E5; }
 .side-scroll { background: none; }
 .side .tree .g-name { color: #F0F6FC; }
 .side .tree.others .g-name { color: #9198A1; }

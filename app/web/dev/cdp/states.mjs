@@ -25,7 +25,7 @@ const want = [
   ['f6f6', 'grey', /^Waiting$/, 'r="4.8"', false],
   // the author's mix: a turned-down tool earlier, a subagent, a shell and a monitor running, and its main turn open in
   // another process with a foreground Bash waiting for days: running a command, the moving shell mark (2026-11-27)
-  ['f7f7', 'green', /^Running a command, \d+h \d+m$/, 'class="bounce"', /^Running Bash\(Run the tests\) \d+h \d+m$/],
+  ['f7f7', 'green', /^Running a command, \d+h \d+m$/, 'class="k bounce"', /^Running Bash\(Run the tests\) \d+h \d+m$/],
 ];
 // before the writer's first answer (20 s after the sessions open) f6f6 reads your turn: no answer is your turn (2026-11-30)
 const f6early = await row('f6f6');

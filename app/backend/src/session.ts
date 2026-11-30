@@ -33,7 +33,16 @@ import { movedContext, RESUME_TEXT } from './claude-jsonl.ts';
 import type { BangRun } from './bang.ts';
 import type { Terms } from './terms.ts';
 
+// The idle end (2026-11-30, the resource plan, option A): a process with no turn ends this long after its last
+// one, the session in view (resources.ts `inView`, the one viewed last) at IDLE_MS, one not in view at
+// IDLE_AWAY_MS, any under memory pressure at IDLE_PRESSED_MS; a shorter `idleMs` (tests) caps all three.
 export const IDLE_MS = 30 * 60 * 1000;
+export const IDLE_AWAY_MS = 10 * 60 * 1000;
+export const IDLE_PRESSED_MS = 2 * 60 * 1000;
+export type IdleClass = 'view' | 'away' | 'pressed';
+export function idleTime(idleMs: number, c: IdleClass): number {
+  return c === 'pressed' ? Math.min(idleMs, IDLE_PRESSED_MS) : c === 'away' ? Math.min(idleMs, IDLE_AWAY_MS) : idleMs;
+}
 const STREAM_MS = 50; // at most one stream preview per this many ms and session
 const YIELD_INTERRUPT_MS = 3000; // a yield waits this long for the interrupt before it ends the process
 export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -134,6 +143,10 @@ export type SessionDeps = {
   now: () => number;
   timer?: Timer;
   idleMs: number;
+  // Which idle end applies to it now (resources.ts through sessions.ts); 'view' without it.
+  idleClass?: (sid: string) => IdleClass;
+  // One of its Bash calls started or ended (the SDK's tool_use and tool_result): detached.ts scans soon.
+  onBash?: (sid: string) => void;
   tilde: (p: string) => string;
   isDir: (abs: string) => boolean; // its folder is there (paths.ts isDir; the scripted SDK pretends its home's are)
   onTurnEnded?: (sid: string) => void;
@@ -176,6 +189,8 @@ export class Session {
   private stream = new StreamPreview();
   private streamTimer: NodeJS.Timeout | null = null;
   private idleTimer: NodeJS.Timeout | null = null;
+  private idleFrom = 0; // when the idle end was armed (its last turn's end), so a new idle time counts from there
+  private bashIds = new Set<string>(); // its Bash calls' tool use ids, until their result
   private interrupting = false; // an interrupt is on its way: held messages go back to the box
   private contextOnly = false; // the process took only bash mode's context: its init starts no turn
   private bang: Bang | null = null; // the `!` command that runs or ran last: one at a time
@@ -652,8 +667,23 @@ export class Session {
     this.input(next);
   }
 
+  // A Bash call's start (an assistant message's tool_use named Bash) or its end (a user message's tool_result for
+  // it), its subagents' too (sdk.d.ts SDKAssistantMessage, SDKUserMessage): what it left running is found soon.
+  private noteBash(m: Msg): void {
+    if (!this.d.onBash || (m.type !== 'assistant' && m.type !== 'user')) return;
+    const content = (m.message as { content?: unknown } | undefined)?.content;
+    if (!Array.isArray(content)) return;
+    let seen = false;
+    for (const b of content as { type?: unknown; name?: unknown; id?: unknown; tool_use_id?: unknown }[]) {
+      if (b?.type === 'tool_use' && b.name === 'Bash' && typeof b.id === 'string') { this.bashIds.add(b.id); seen = true; }
+      if (b?.type === 'tool_result' && typeof b.tool_use_id === 'string' && this.bashIds.delete(b.tool_use_id)) seen = true;
+    }
+    if (seen) this.d.onBash(this.id);
+  }
+
   private onMessage(m: Msg): void {
     const { transcripts, publisher, log } = this.d;
+    this.noteBash(m);
     if (m.type === 'system' && m.subtype === 'init') {
       if (typeof m.session_id === 'string' && m.session_id && m.session_id !== this.id) this.d.rekey(this, m.session_id, this.placeholder ? 'init' : 'moved');
       // a process started only for bash mode's context runs no turn, unless a scheduled task fired (its turn has no
@@ -749,24 +779,40 @@ export class Session {
     return this.crons;
   }
 
-  // A process ends after the idle time with no turn, card, subagent, background work or scheduled task.
-  private armIdle(): void {
+  // A process ends after the idle time with no turn, card, subagent, background work or scheduled task. The
+  // time is its class's (in view, not in view, under memory pressure: idleTime), counted from `from`.
+  private armIdle(from = this.d.now()): void {
     this.clearIdle();
     if (!this.proc || this.crons.length) return;
+    this.idleFrom = from;
+    const cls = this.d.idleClass?.(this.id) ?? 'view';
+    const wait = Math.max(0, idleTime(this.d.idleMs, cls) - (this.d.now() - from));
     this.idleTimer = setTimeout(() => {
       this.idleTimer = null;
       if (!this.proc || this.state !== 'running' || this.status.working || this.crons.length) return;
       if (this.d.transcripts.facts(this.id)?.working) { this.armIdle(); return; }
-      this.d.log('session.idleEnd', { sid: this.id });
+      this.d.log('session.idleEnd', { sid: this.id, cls });
       this.state = 'ending';
       this.proc.end();
-    }, this.d.idleMs);
+    }, wait);
     this.idleTimer.unref?.();
+  }
+
+  // Its idle class may have changed (the view moved, memory pressure began or ended): an armed idle end
+  // counts the new time from the same start.
+  idleChanged(): void {
+    if (this.idleTimer) this.armIdle(this.idleFrom);
   }
 
   private clearIdle(): void {
     if (this.idleTimer) clearTimeout(this.idleTimer);
     this.idleTimer = null;
+  }
+
+  // Its process's pid (sdk.ts, the spawned CLI), null with none or under a fake query: the root of its tree
+  // for resources.ts.
+  get pid(): number | null {
+    return this.proc?.cliPid ?? null;
   }
 
   // ---------- controls ----------

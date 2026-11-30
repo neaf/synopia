@@ -1,6 +1,6 @@
 {
   "t": "hello",
-  "v": 8,
+  "v": 9,
   "code": "<code>",
   "sessions": [
     {
@@ -40,6 +40,7 @@
       "gone": false,
       "crons": [],
       "detached": [],
+      "mem": null,
       "agents": [],
       "background": [],
       "stream": null,
@@ -77,6 +78,7 @@
       "gone": false,
       "crons": [],
       "detached": [],
+      "mem": null,
       "agents": [],
       "background": [],
       "stream": null,
@@ -114,6 +116,7 @@
       "gone": false,
       "crons": [],
       "detached": [],
+      "mem": null,
       "agents": [],
       "background": [
         {
@@ -191,6 +194,7 @@
       "gone": false,
       "crons": [],
       "detached": [],
+      "mem": null,
       "agents": [
         {
           "id": "aaaa0001",
@@ -331,6 +335,7 @@
       "gone": false,
       "crons": [],
       "detached": [],
+      "mem": null,
       "agents": [],
       "background": [],
       "stream": null,

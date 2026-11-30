@@ -24,6 +24,9 @@ export function applyCreds(m) { if (m.phase === "idle" || !m.sids.length) credsB
 export const credsOf = sid => [...credsByRoot.values()].find(f => f.sids.includes(sid)) || null;
 export const credsAll = () => [...credsByRoot.values()].map(f => ({ ...f, sids: [...f.sids] }));
 export function tick(now) { nowish = now; }
+/* memory pressure (resources.ts, 2026-11-30): the last `memory` frame; mem-line.js draws it */
+export const memory = { low: false, total: 0, sid: null, bytes: null };
+export function applyMemory(m) { Object.assign(memory, { low: m.low, total: m.total, sid: m.sid ?? null, bytes: m.bytes ?? null }); }
 
 const syncData = () => { data = [...store.sessions.values()]; };
 /* a session's subagents and forks */

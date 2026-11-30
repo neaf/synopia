@@ -7,7 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { parseStdout, procsWithEnv, startMs, stdoutOf, unvis } from '../src/macos.ts';
 import type { Proc } from '../src/macos.ts';
-import { Detached, MARK, descendants } from '../src/detached.ts';
+import { BUSY_MS, Detached, MARK, SCAN_MS, SLOW_SCAN_MS, descendants } from '../src/detached.ts';
 import { Terms } from '../src/terms.ts';
 
 const S1 = '0d0d0d0d-1111-4222-8333-444444444444';
@@ -214,4 +214,17 @@ test('Detached: a pid that now names another process is not stopped', async () =
   procs = [...base, proc(400, 1, S1, 'sleep 1', 'Mon Nov 30 12:30:00 2026')];
   assert.equal((await h.d.stopRun(S1, id)).ok, false);
   assert.deepEqual(h.signals, []);
+});
+
+test('Detached: the scan\'s pace, fast for a minute after a Bash call starts or ends, slow otherwise (2026-11-30)', async () => {
+  let looks = 0, now = 1_000_000;
+  const d = new Detached({ list: async () => { looks++; return base; }, now: () => now });
+  assert.equal(d.pace, SLOW_SCAN_MS, 'no Bash call yet');
+  d.bash();
+  assert.equal(d.pace, SCAN_MS);
+  now += BUSY_MS - 1;
+  assert.equal(d.pace, SCAN_MS);
+  now += 2;
+  assert.equal(d.pace, SLOW_SCAN_MS, 'a minute later');
+  assert.equal(looks, 0, 'not started: no scan');
 });

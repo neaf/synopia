@@ -3,6 +3,7 @@
 // Each probe tells a failure (timeout, spawn error: `null`) from "no such process" (`''` or 0), so a
 // caller can try again instead of remembering a transient failure as a fact.
 import { execFile, execFileSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
 
 export const PS = '/bin/ps';
 export const PS_TIMEOUT_MS = 2000;
@@ -188,6 +189,71 @@ export function parseStdout(out: string): Stdout {
   if (t === 'CHR' && n.startsWith('/dev/tty')) return { kind: 'tty', path: n };
   if (t === 'PIPE' || t === 'FIFO') return { kind: 'pipe', path: '' };
   return { kind: 'other', path: n };
+}
+
+// ---------- memory and priority of processes (resources.ts, 2026-11-30) ----------
+
+export const FOOTPRINT = '/usr/bin/footprint';
+export const TASKPOLICY = '/usr/sbin/taskpolicy';
+const FOOTPRINT_TIMEOUT_MS = 5000;
+
+// One run of a tool whose output Synopia doesn't read: its exit code, or null on a timeout or a spawn error.
+function exitOf(bin: string, args: string[], timeoutMs: number): Promise<number | null> {
+  return new Promise((done) => {
+    execFile(bin, args, { env: { LC_ALL: 'C', TZ: 'UTC' }, encoding: 'utf8', timeout: timeoutMs, maxBuffer: LIST_MAX }, (err) => {
+      if (!err) return done(0);
+      const e = err as NodeJS.ErrnoException & { code?: number | string; killed?: boolean; signal?: string | null };
+      done(typeof e.code === 'number' && !e.killed && !e.signal ? e.code : null);
+    });
+  });
+}
+
+// The physical footprint of each pid, in bytes (docs/macOS.md "Memory of a process"): one
+// `footprint -j <file> -f bytes --pid <pid> …`, its JSON read from `file` (it can't write to stdout). `--pid`, never
+// `-p`: `-p` takes a number that names no process as a partial process name. A pid that is gone or not this
+// user's is left out (exit 0 with the others, 66 when none was found: an empty map). null when it failed.
+export async function footprints(pids: number[], file: string, o: { bin?: string; timeoutMs?: number; read?: (file: string) => Promise<string> } = {}): Promise<Map<number, number> | null> {
+  const out = new Map<number, number>();
+  if (!pids.length) return out;
+  const code = await exitOf(o.bin ?? FOOTPRINT, ['-j', file, '-f', 'bytes', ...pids.flatMap((p) => ['--pid', String(p)])], o.timeoutMs ?? FOOTPRINT_TIMEOUT_MS);
+  if (code === 66) return out;
+  if (code !== 0) return null;
+  let text: string;
+  try {
+    text = await (o.read ?? ((f) => readFile(f, 'utf8')))(file);
+  } catch {
+    return null;
+  }
+  return parseFootprint(text);
+}
+
+// footprint's JSON: `processes: [{pid, footprint, …}]`, footprint in units of `bytes per unit` (1 with `-f bytes`).
+// null when it isn't that shape.
+export function parseFootprint(text: string): Map<number, number> | null {
+  let j: unknown;
+  try {
+    j = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const o = j as { processes?: unknown; 'bytes per unit'?: unknown };
+  if (!o || !Array.isArray(o.processes)) return null;
+  const unit = typeof o['bytes per unit'] === 'number' && o['bytes per unit'] > 0 ? o['bytes per unit'] : 1;
+  const out = new Map<number, number>();
+  for (const p of o.processes as { pid?: unknown; footprint?: unknown }[]) {
+    if (p && typeof p.pid === 'number' && typeof p.footprint === 'number') out.set(p.pid, p.footprint * unit);
+  }
+  return out;
+}
+
+// A running process into the background state (`taskpolicy -b -p <pid>`: lowest CPU priority, throttled disk and
+// network I/O) or out of it (`-B`); per pid, its children keep theirs (docs/macOS.md "Background priority").
+// true when it applied (again too: both are idempotent), false when the pid is gone or not ours (exit 70), null on a
+// timeout or a spawn error.
+export async function setBackground(pid: number, on: boolean, o: { bin?: string; timeoutMs?: number } = {}): Promise<boolean | null> {
+  if (!Number.isInteger(pid) || pid <= 1) return false;
+  const code = await exitOf(o.bin ?? TASKPOLICY, [on ? '-b' : '-B', '-p', String(pid)], o.timeoutMs ?? PS_TIMEOUT_MS);
+  return code === null ? null : code === 0;
 }
 
 // Whether `pid` is `ancestor` or below it, walking at most `depth` parents. null when a step failed.
