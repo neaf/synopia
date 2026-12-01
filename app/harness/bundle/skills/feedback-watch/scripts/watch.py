@@ -17,79 +17,21 @@ from pathlib import Path
 
 # -I drops the script's folder from sys.path; resolve() follows the skill link (topics/macOS Python.md).
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "harness-common" / "scripts"))
-from github import Gh, GhError  # noqa: E402
+# The check and thread rules are shared with pr-overview, so they live in the adapter (topics/GitHub.md).
+from github import Gh, GhError, checks, latest_checks, normalize_login, open_threads  # noqa: E402,F401
 
 SKIP_DIRS = {
     ".git", ".ai-notes", ".attack-plan", ".rearch", ".venv", "venv", "node_modules", "__pycache__", ".tox",
     ".mypy_cache", ".pytest_cache", ".gradle", ".idea", ".next", ".dart_tool", "build", "dist", "target",
     "coverage", "DerivedData", "Pods",
 }
-FAILING_CONCLUSIONS = {"FAILURE", "TIMED_OUT", "STARTUP_FAILURE"}
-FAILING_STATES = {"FAILURE", "ERROR"}
-PENDING_STATES = {"PENDING", "EXPECTED"}
 # Review states that count as a review of the head commit: a dismissed review does not.
 REVIEWED_STATES = {"APPROVED", "CHANGES_REQUESTED", "COMMENTED"}
-NEWEST = "\uffff"  # sorts after every timestamp
 DONE_LINES = {"all": "ALL DONE", "ci": "CI DONE", "bots": "BOTS DONE"}
 GH_FAILING_ROUNDS = 3
 ANSI = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]")
 TAIL_LINES = 15
 LABEL_WIDTH = 70
-
-
-def is_check_run(item):
-    return "status" in item or "conclusion" in item
-
-
-def item_name(item):
-    return item.get("name") or item.get("context")
-
-
-def stamp(item):
-    """Start time for picking the newest run. A queued run has none yet, so it is the newest (topics/GitHub.md)."""
-    value = item.get("startedAt") if is_check_run(item) else item.get("createdAt")
-    return NEWEST if not value or value.startswith("0001-") else value
-
-
-def latest_checks(rollup):
-    """One entry per (workflow, name): its newest run that was not cancelled, else its newest cancelled run.
-
-    A cancelled run beside another run of the same check is a superseded duplicate (topics/GitHub.md).
-    """
-    newest = {}
-    for item in rollup:
-        key = (item.get("workflowName"), item_name(item))
-        rank = (item.get("conclusion") != "CANCELLED", stamp(item))
-        if key not in newest or rank >= newest[key][0]:
-            newest[key] = (rank, item)
-    return [item for _, item in newest.values()]
-
-
-def checks(rollup):
-    """Returns (pending, failing): whether a check still runs, and the sorted labels of the failing ones.
-
-    A check whose only run is cancelled is failing, labelled `<name> (cancelled)`.
-    """
-    pending, failing = False, set()
-    for item in latest_checks(rollup):
-        if is_check_run(item):
-            if item.get("status") != "COMPLETED":
-                pending = True
-            elif item.get("conclusion") in FAILING_CONCLUSIONS:
-                failing.add(item_name(item))
-            elif item.get("conclusion") == "CANCELLED":
-                failing.add(f"{item_name(item)} (cancelled)")
-        elif item.get("state") in PENDING_STATES:
-            pending = True
-        elif item.get("state") in FAILING_STATES:
-            failing.add(item_name(item))
-    return pending, sorted(failing)
-
-
-def normalize_login(login):
-    """REST names a bot `claude[bot]`, GraphQL `claude` (topics/GitHub.md)."""
-    login = (login or "").lower()
-    return login[: -len("[bot]")] if login.endswith("[bot]") else login
 
 
 def pr_state(snap, reviewers, allow_no_checks=False):
@@ -101,14 +43,15 @@ def pr_state(snap, reviewers, allow_no_checks=False):
         normalize_login(review["login"])
         for review in snap["reviews"] if review["commit"] == head and review["state"] in REVIEWED_STATES
     }
-    open_threads = [thread for thread in snap["threads"] if not thread["resolved"]]
+    # A thread the PR's author started is a note for reviewers, not feedback to act on.
+    unresolved = open_threads(snap["threads"], snap.get("author"))
     return {
         "sha": head[:7],
         "pending": pending,
         "failing": failing,
         "missing": [login for login in reviewers if normalize_login(login) not in reviewed],
-        "unresolved": len(open_threads),
-        "human": sum(1 for thread in open_threads if not thread["is_bot"]),
+        "unresolved": len(unresolved),
+        "human": sum(1 for thread in unresolved if not thread["is_bot"]),
     }
 
 

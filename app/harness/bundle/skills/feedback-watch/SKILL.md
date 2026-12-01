@@ -49,7 +49,7 @@ The state compared between rounds is: the head SHA, CI running or done, the fail
 - Fine conclusions: `SUCCESS`, `NEUTRAL`, `SKIPPED`, `STALE` and `ACTION_REQUIRED` count as green.
 - Newest run: per workflow and check name, the latest `startedAt` wins. A queued run without a start time counts as the newest.
 - `reviewed` or `waiting for review: <logins>`: only with `--reviewer`. A review counts when it is on the head commit and is approved, commented or changes-requested. A dismissed review does not count.
-- `unresolved threads: N (human M)`: `(human M)` shows when a person, not a bot, started M of them.
+- `unresolved threads: N (human M)`: `(human M)` shows when a person, not a bot, started M of them. A thread the PR's own author started is a note for the reviewers, not feedback. It is never counted, so it cannot hold the watcher open ([GitHub topic](../harness-common/topics/GitHub.md), "Author notes are threads too").
 - `#123 merged, stopped watching` or `#123 closed, stopped watching`: printed once. That pull request is no longer polled; the others go on.
 
 ### Stop rules

@@ -1,0 +1,282 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{title}}: pull requests</title>
+<script>
+  (function () {
+    var asked = new URLSearchParams(location.search).get("theme");
+    var kept = null;
+    try { kept = localStorage.getItem("pr-overview-theme"); } catch (error) {}
+    var theme = asked === "light" || asked === "dark" ? asked : kept;
+    if (theme) document.documentElement.setAttribute("data-theme", theme);
+  })();
+</script>
+<style>
+  /* Colour. --edge is a card's outer edge, --hair the hairline between PRs on it: the edge is a step firmer,
+     so a card reads as one object and its rows as parts of it. */
+  :root {
+    --bg: #eff2f5; --panel: #ffffff; --ink: #17202b; --muted: #576473; --faint: #8b96a2;
+    --line: #d6dde4; --edge: #d3dae2; --hair: #e7ebf0; --rail: #b6c0ca; --link: #1f5fa0; --code-bg: #eef1f5;
+    --draft: #8793a0; --ci: #b26b00; --review: #2563a6; --ready: #0f7b6c; --queue: #6d4fc2;
+    --merged: #2f7d32; --qa: #0e7490; --released: #1e5e20; --closed: #9aa3ad;
+    --red: #b42318; --red-bg: #fdecea; --amber: #8a5300; --amber-bg: #fbf1df;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1318; --panel: #171c23; --ink: #e6eaef; --muted: #9ba7b3; --faint: #6c7885;
+    --line: #29313b; --edge: #2c3540; --hair: #222a33; --rail: #3d4855; --link: #7fb3ea; --code-bg: #212932;
+    --draft: #8f9aa7; --ci: #e0a03a; --review: #6aa5e8; --ready: #3cbfa8; --queue: #a690ef;
+    --merged: #6cc070; --qa: #4fc0d6; --released: #9ad99c; --closed: #66707b;
+    --red: #f2837a; --red-bg: #3a1d1b; --amber: #e7b360; --amber-bg: #33270f;
+    color-scheme: dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1318; --panel: #171c23; --ink: #e6eaef; --muted: #9ba7b3; --faint: #6c7885;
+      --line: #29313b; --edge: #2c3540; --hair: #222a33; --rail: #3d4855; --link: #7fb3ea; --code-bg: #212932;
+      --draft: #8f9aa7; --ci: #e0a03a; --review: #6aa5e8; --ready: #3cbfa8; --queue: #a690ef;
+      --merged: #6cc070; --qa: #4fc0d6; --released: #9ad99c; --closed: #66707b;
+      --red: #f2837a; --red-bg: #3a1d1b; --amber: #e7b360; --amber-bg: #33270f;
+      color-scheme: dark;
+    }
+  }
+
+  /* Scales. Type: 12 (reason), 13 (chips, code, counts), 14 (stack heads, status word, merged titles),
+     15 (titles), 22 (milestones), 32 (project). Space: 4, 8, 12, 16, 24, 32, 48. Every row sits on a 24px
+     line, so rows, heads and the tree guide share one vertical rhythm. */
+  :root {
+    --lh: 24px; --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s6: 24px; --s8: 32px; --s12: 48px;
+    --pad-open: 10px; --pad-done: 4px; --card-gap: 8px; --chip-h: 20px; --radius: 10px;
+  }
+
+  /* One column grid for the whole page. Every row, head and count line uses these columns, so the
+     stage shape, the code, the title and the stage word start at the same x everywhere, at every
+     depth and in every section. Levels are told by headings and the tree guide, never by shifting
+     a column: gutter (a card's inner edge), shape, code, title, stage word, end. */
+  :root {
+    --gutter: 14px; --mark: 11px; --code-w: 60px; --stage-w: 168px; --end: 10px; --gap: 12px;
+    --cols: var(--gutter) var(--mark) var(--code-w) minmax(0, 1fr) var(--stage-w) var(--end);
+    --x-mark: calc(var(--gutter) + var(--gap));
+    --x-code: calc(var(--gutter) + var(--mark) + 2 * var(--gap));
+  }
+  .grid { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); align-items: baseline; }
+
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0; color: var(--ink); background: var(--bg);
+    font: 15px/var(--lh) "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  }
+  main { max-width: 1080px; margin: 0 auto; padding: var(--s12) var(--s6) 64px; }
+  a { color: var(--link); text-decoration: none; }
+  a:hover { text-decoration: underline; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 3px; }
+  code { font: 13px/1 ui-monospace, "SF Mono", Menlo, monospace; }
+
+  /* Project: title and source line from the shape column, then the stage bar with the counts at its end. */
+  .top { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s6); padding-left: var(--x-mark); }
+  h1 { margin: 0; font-size: 32px; line-height: 40px; font-weight: 600; letter-spacing: -0.02em; }
+  .sub { margin: var(--s1) 0 0; font-size: 14px; color: var(--muted); }
+  .theme {
+    flex: none; font: inherit; font-size: 13px; line-height: 20px; color: var(--muted); background: transparent;
+    border: 1px solid var(--line); border-radius: 999px; padding: 2px 12px; margin-top: var(--s2); cursor: pointer;
+  }
+  .theme:hover { color: var(--ink); border-color: var(--rail); }
+  .trackrow { margin-top: var(--s6); }
+  .trackrow .bar { grid-column: 2 / 6; display: flex; align-items: center; gap: var(--s4); }
+  .track { flex: 1; display: flex; gap: 2px; height: 8px; }
+  .track .seg { border-radius: 2px; min-width: 6px; background: var(--c); cursor: help; }
+  .track .seg:first-child { border-radius: 4px 2px 2px 4px; } .track .seg:last-child { border-radius: 2px 4px 4px 2px; }
+  .counts { white-space: nowrap; font-size: 13px; color: var(--muted); text-align: right; }
+  .trackrow .counts { flex: none; font-size: 14px; color: var(--ink); font-weight: 600; }
+
+  /* Stage colour and shape: the shape alone tells the stage. The shape box holds a no-break space, so it
+     has a text baseline like its neighbours; the drawn shape is centred on that line, at the x-height. */
+  .s-draft { --c: var(--draft); } .s-ci { --c: var(--ci); } .s-review { --c: var(--review); }
+  .s-ready { --c: var(--ready); } .s-queue { --c: var(--queue); } .s-merged { --c: var(--merged); }
+  .s-qa { --c: var(--qa); } .s-released { --c: var(--released); } .s-closed { --c: var(--closed); }
+  .mark { grid-column: 2; position: relative; display: inline-block; width: var(--mark); cursor: help; }
+  .mark::after { content: "\00a0"; }
+  .mark::before {
+    content: ""; position: absolute; left: 0; top: calc(50% - 5.5px); width: 11px; height: 11px;
+    background: var(--panel); border: 1.5px solid var(--c); border-radius: 50%;
+  }
+  .s-ci .mark::before { border-radius: 2px; }
+  .s-review .mark::before { background: linear-gradient(90deg, var(--c) 50%, var(--panel) 50%); }
+  .s-ready .mark::before { border-radius: 2px; background: var(--c); }
+  .s-queue .mark::before { border: 0; background: var(--c); clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+  .s-merged .mark::before { background: var(--c); }
+  .s-qa .mark::before { background: var(--c); border-radius: 1px; transform: scale(0.8) rotate(45deg); }
+  .s-released .mark::before { background: var(--c); box-shadow: 0 0 0 2px var(--panel), 0 0 0 3px var(--c); }
+  .s-closed .mark::before { border-radius: 0; border: 0; height: 1.5px; top: calc(50% - 0.75px); background: var(--c); }
+  /* Off a card the shapes sit on the page colour. */
+  .pr:not(.card) .mark::before { --panel: var(--bg); }
+
+  /* Milestone: a 1px rule across the card width opens it, then the name from the shape column and its
+     counts at the stage column's end. No bar of its own: the project's bar is the only one. */
+  .milestone { margin-top: var(--s12); padding-top: var(--s6); border-top: 1px solid var(--line); }
+  .milestone > header > h2 { grid-column: 2 / 4; margin: 0; font-size: 22px; line-height: 32px; font-weight: 600; letter-spacing: -0.01em; }
+  .milestone > header .counts { grid-column: 4 / 6; }
+
+  /* Stack: its name from the code column, joined to its PRs by the tree guide, which starts at the head
+     with a small rounded elbow. What it sits on goes at the stage column's end. Groups that are not stacks
+     (not stacked, QA integration, closed) have a quieter head and no guide. */
+  .group { margin-top: var(--s8); }
+  .milestone > header + .group { margin-top: var(--s4); }
+  .group h3 { position: relative; margin: 0 0 var(--s2); font-size: 14px; line-height: var(--lh); font-weight: 600; color: var(--ink); }
+  .group h3 .name { grid-column: 3 / 5; }
+  .group h3 .span { grid-column: 5; justify-self: end; white-space: nowrap; text-align: right; font-size: 13px; font-weight: 400; color: var(--muted); }
+  .g-single h3, .g-integration h3, .g-closed h3 { color: var(--muted); font-weight: 500; }
+  .group h3 a.on { color: inherit; text-decoration: underline; text-decoration-color: var(--rail); text-underline-offset: 3px; }
+  .group h3 a.on:hover { color: var(--link); text-decoration-color: currentColor; }
+  .group h3 .span a.on { color: var(--muted); }
+  .g-stack h3::before {
+    content: ""; position: absolute; left: calc(var(--x-mark) + 5px); top: calc(50% + 1px); bottom: calc(-1 * var(--s2));
+    width: calc(var(--mark) + var(--gap) - 5px - 6px);
+    border-left: 1px solid var(--rail); border-top: 1px solid var(--rail); border-top-left-radius: 6px;
+  }
+
+  /* PR rows. The tree guide runs through the shape column, so no column moves with depth. */
+  .rows { position: relative; margin: 0; padding: 0; list-style: none; }
+  /* An open PR is a full row; a merged one is a compact line. Both sit on the 24px line. */
+  .pr { position: relative; padding: var(--pad-done) 0; }
+  .pr.open { padding: var(--pad-open) 0 calc(var(--pad-open) - 2px); }
+
+  /* Each run of open PRs in the tree sits on a white card (the panel colour, dark in dark mode) with a 1px
+     edge. Edges are shadows, which take no space, so code and title keep the page columns on and off a
+     card. Merged rows stay off the cards, in the same columns. */
+  .pr.card { background: var(--panel); box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge); }
+  .pr.card-first { margin-top: var(--card-gap); border-top-left-radius: var(--radius); border-top-right-radius: var(--radius);
+    box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 1px 0 var(--edge); }
+  .pr.card-last { margin-bottom: var(--card-gap); border-bottom-left-radius: var(--radius); border-bottom-right-radius: var(--radius);
+    box-shadow: inset 1px 0 0 var(--edge), inset -1px 0 0 var(--edge), inset 0 -1px 0 var(--edge); }
+  .pr.card-first.card-last { box-shadow: inset 0 0 0 1px var(--edge); }
+  .rows > .pr.card-first:first-child { margin-top: 0; }
+  .rows > .pr.card-last:last-child { margin-bottom: 0; }
+  /* A hairline between PRs on one card, from the code column to the edge: the guide and shapes run on
+     unbroken, and the hairline moves no column. */
+  .pr.card + .pr.card::after {
+    content: ""; position: absolute; top: 0; left: var(--x-code); right: 1px; border-top: 1px solid var(--hair);
+  }
+
+  /* The guide runs through the shapes and across a card's edge without a gap: a row reaches up over a
+     card's margin above it and down over one below it. It ends at the last shape's centre. */
+  .tree > .pr::before {
+    content: ""; position: absolute; left: calc(var(--x-mark) + 5px); top: 0; bottom: 0; border-left: 1px solid var(--rail);
+  }
+  .tree > .pr.card-first::before, .tree > .pr.card-last + .pr::before { top: calc(-1 * var(--card-gap)); }
+  .tree > .pr.card-first:first-child::before { top: 0; }
+  .tree > .pr.card-last:not(:last-child)::before { bottom: calc(-1 * var(--card-gap)); }
+  .tree > .pr:last-child::before { bottom: auto; height: calc(var(--pad-done) + var(--lh) / 2); }
+  .tree > .pr.open:last-child::before { height: calc(var(--pad-open) + var(--lh) / 2); }
+  .tree > .pr.card-first:last-child:not(:first-child)::before { height: calc(var(--card-gap) + var(--pad-open) + var(--lh) / 2); }
+  .tree .mark { z-index: 1; }
+
+  /* The code leads the row, set like a Markdown inline code span: monospace, bold, a subtle fill, a small
+     radius and a 1px edge. It is the strongest thing on the row and a link; the title after it is quieter. */
+  a.code, .code.none { grid-column: 3; justify-self: start; }
+  a.code {
+    font: 700 13px/20px ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink);
+    background: var(--code-bg); border: 1px solid var(--edge); border-radius: 5px; padding: 0 6px;
+    text-decoration: none; white-space: nowrap;
+  }
+  a.code:hover { border-color: var(--link); color: var(--link); }
+  .what { grid-column: 4; min-width: 0; }
+  /* The title is a link too; the tooltips hold the PR number and ticket. */
+  a.title { color: color-mix(in srgb, var(--ink) 84%, var(--bg)); font-weight: 400; text-decoration: none; }
+  a.title:hover { color: var(--link); text-decoration: underline; text-underline-offset: 3px; }
+  .stage { grid-column: 5; font-size: 14px; font-weight: 500; text-align: right; white-space: nowrap; }
+  /* The reason line sits on the chip line, under the word. */
+  .why { grid-column: 5; grid-row: 2; align-self: start; margin-top: 2px; text-align: right; font-size: 12px;
+    line-height: var(--chip-h); color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .s-closed .title { color: var(--faint); text-decoration: line-through; text-decoration-color: var(--faint); }
+  .blockers { grid-column: 4; grid-row: 2; display: flex; flex-wrap: wrap; gap: var(--s1) 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+  .blockers li { font-size: 12.5px; line-height: var(--chip-h); padding: 0 8px 0 18px; border-radius: 4px; position: relative; }
+  /* An open row with nothing in the way keeps an empty chip line of the same height: all open rows match. */
+  .blockers.empty { height: var(--chip-h); }
+  .blockers li::before { content: ""; position: absolute; left: 7px; top: 7px; width: 6px; height: 6px; }
+  .blockers .red { color: var(--red); background: var(--red-bg); }
+  .blockers .red::before { background: var(--red); }
+  .blockers .amber { color: var(--amber); background: var(--amber-bg); }
+  .blockers .amber::before { border: 1px solid var(--amber); border-radius: 50%; width: 6px; height: 6px; }
+
+  /* What a PR asks of you: one word on the right of every row, in the same place, with a reason line under
+     it (storyboard-states.html, option C). The word is the one signal: no edge on the card. Only Needs you
+     is loud, red and bold. Running has a slowly turning ring, the one thing that moves (linear, forever,
+     still under reduced motion). Waiting, Draft and Merged are quiet. */
+  .stage.c-needs { color: var(--red); font-weight: 700; }
+  .stage.c-running { color: var(--muted); }
+  .stage.c-waiting, .stage.c-draft { color: var(--faint); }
+  .stage.c-merged, .stage.c-closed { color: var(--faint); font-weight: 400; }
+  .ring {
+    display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; vertical-align: -0.5px;
+    border: 1.5px solid color-mix(in srgb, var(--review) 25%, transparent);
+    border-top-color: var(--review); border-right-color: var(--review); animation: spin 1.6s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .ring { animation: none; } }
+
+  /* Merged is done: one low-contrast grey at a step smaller, no colour accents and no blockers, so the eye
+     skips it. The shape keeps its form, only greyed. A stack that is all merged recedes with its head. */
+  .pr.merged { --c: var(--faint); }
+  .pr.merged a.title, .pr.merged .stage { color: var(--faint); font-size: 14px; }
+  .pr.merged a.code { color: var(--faint); background: transparent; border-color: transparent; font-weight: 400; }
+  .pr.merged .blockers { display: none; }
+  .group.all-merged h3, .group.all-merged h3 .span, .group.all-merged h3 a { color: var(--faint); font-weight: 500; }
+  .group.all-merged h3::before, .group.all-merged .tree > .pr::before { border-color: var(--line); }
+  .milestone.all-merged > header h2, .milestone.all-merged .counts { color: var(--faint); font-weight: 500; }
+
+  footer { margin-top: var(--s12); padding: var(--s4) 0 0 var(--x-mark); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 20px; }
+  footer p { margin: var(--s1) 0; max-width: 80ch; }
+
+  @media (max-width: 720px) {
+    :root { --gutter: 10px; --stage-w: 80px; --end: 0px; --gap: 8px; }
+    main { padding: var(--s6) var(--s2) var(--s12); }
+    h1 { font-size: 26px; line-height: 32px; }
+    .trackrow .bar { flex-wrap: wrap; row-gap: var(--s2); }
+    .track { flex-basis: 100%; }
+    .trackrow .counts { margin-left: auto; }
+    .stage { white-space: normal; }
+  }
+  @media print { .theme { display: none; } .group { break-inside: avoid; } }
+</style>
+</head>
+<body>
+<main>
+  <div class="top">
+    <div>
+      <h1>{{title}}</h1>
+      <p class="sub">{{sub}}</p>
+    </div>
+    <button class="theme" type="button" id="theme">Dark</button>
+  </div>
+  {{track}}
+  {{body}}
+  <footer>
+    <p>A report, not a live view. Regenerate it with <code>{{command}}</code> from the pr-overview skill.</p>
+    <p>Stacks come from the notes table first (its base and stack notes), since GitHub retargets a PR to the default branch once the one below merges. Only where the notes say nothing do GitHub's base branches decide. {{unknown}}</p>
+  </footer>
+</main>
+<script>
+  (function () {
+    var root = document.documentElement, button = document.getElementById("theme");
+    function current() {
+      var set = root.getAttribute("data-theme");
+      if (set) return set;
+      return matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+    }
+    function label() { button.textContent = current() === "dark" ? "Light" : "Dark"; }
+    button.addEventListener("click", function () {
+      var next = current() === "dark" ? "light" : "dark";
+      root.setAttribute("data-theme", next);
+      try { localStorage.setItem("pr-overview-theme", next); } catch (error) {}
+      label();
+    });
+    label();
+  })();
+</script>
+</body>
+</html>

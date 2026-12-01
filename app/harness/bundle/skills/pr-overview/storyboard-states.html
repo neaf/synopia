@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>pr-overview: how each pull request's state reads at a glance</title>
+<style>
+  /* Tokens: copied from scripts/page.html. The page and every frame use them; a frame with data-t keeps
+     its own theme whatever the page theme is, so each option shows light and dark side by side. */
+  :root, .rep[data-t="light"] {
+    --bg: #eef1f4; --panel: #ffffff; --ink: #18202b; --muted: #5b6775; --faint: #8a95a1;
+    --line: #d3dae1; --rail: #b3bec9; --link: #1f5fa0; --code-bg: #e2e7ed;
+    --draft: #8793a0; --ci: #b26b00; --review: #2563a6; --ready: #0f7b6c; --queue: #6d4fc2;
+    --merged: #2f7d32; --qa: #0e7490; --released: #1e5e20; --closed: #9aa3ad;
+    --red: #b42318; --red-bg: #fdecea; --amber: #8a5300; --amber-bg: #fbf1df;
+    color-scheme: light;
+  }
+  :root[data-theme="dark"], :root[data-theme="dark"] .rep:not([data-t="light"]), .rep[data-t="dark"] {
+    --bg: #0f1318; --panel: #171c23; --ink: #e6eaef; --muted: #9aa6b2; --faint: #6f7b88;
+    --line: #29313b; --rail: #3d4855; --link: #7fb3ea; --code-bg: #222a34;
+    --draft: #8f9aa7; --ci: #e0a03a; --review: #6aa5e8; --ready: #3cbfa8; --queue: #a690ef;
+    --merged: #6cc070; --qa: #4fc0d6; --released: #9ad99c; --closed: #66707b;
+    --red: #f2837a; --red-bg: #3a1d1b; --amber: #e7b360; --amber-bg: #33270f;
+    color-scheme: dark;
+  }
+
+  /* ---------- storyboard page ---------- */
+  * { box-sizing: border-box; }
+  html { background: var(--bg); }
+  body {
+    margin: 0; color: var(--ink); background: var(--bg);
+    font: 15px/1.45 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums; -webkit-font-smoothing: antialiased;
+  }
+  .wrap { max-width: 1440px; margin: 0 auto; padding: 0 32px 56px; }
+  .wrap a { color: var(--link); text-decoration: none; }
+  .head { padding: 36px 0 8px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 24px; align-items: start; }
+  .head h1 { margin: 0 0 8px; font-size: 32px; line-height: 1.15; font-weight: 600; letter-spacing: -0.015em; }
+  .head p { margin: 0; color: var(--muted); max-width: 80ch; }
+  .btns { display: flex; flex-direction: column; gap: 6px; align-items: flex-end; }
+  .btn { font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+  .toc { display: flex; flex-wrap: wrap; gap: 6px 20px; margin: 14px 0 0; padding: 0; list-style: none; font-size: 14px; }
+  .wrap > section > h2 { font-size: 22px; line-height: 1.25; font-weight: 600; margin: 60px 0 6px; }
+  .wrap h3.sh { font-size: 16px; font-weight: 600; margin: 30px 0 4px; }
+  .lede { margin: 0 0 16px; color: var(--muted); max-width: 84ch; }
+  kbd, .id { font: 12px ui-monospace, "SF Mono", Menlo, monospace; }
+  .wrap code { font: 13px ui-monospace, "SF Mono", Menlo, monospace; }
+
+  .sum { display: grid; grid-template-columns: 1.15fr 1fr 1fr; gap: 36px; margin: 24px 0 0; }
+  .sum h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+  .sum ul { margin: 0; padding-left: 1.1em; }
+  .sum li { margin: 0 0 8px; color: var(--muted); font-size: 14px; }
+  .sum li b { color: var(--ink); font-weight: 600; }
+
+  .map { border-collapse: collapse; font-size: 14px; width: 100%; max-width: 1180px; margin: 8px 0 0; }
+  .map th, .map td { border-bottom: 1px solid var(--line); padding: 8px 18px 8px 0; text-align: left; vertical-align: top; }
+  .map th { font-weight: 500; color: var(--muted); }
+  .map td:first-child { font-weight: 600; white-space: nowrap; }
+  .map td ul { margin: 0; padding-left: 1em; }
+  .map td li { margin: 0 0 3px; }
+  .map .ex { color: var(--muted); }
+  .note { margin: 14px 0 0; padding: 10px 14px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); max-width: 1180px; font-size: 14px; }
+
+  .opts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; align-items: start; margin-top: 12px; }
+  .opts.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .opt h4 { margin: 12px 0 2px; font-size: 15px; font-weight: 600; }
+  .opt .rec { display: block; font-size: 13px; font-weight: 600; color: var(--ready); }
+  .opt .no { display: block; font-size: 13px; font-weight: 500; color: var(--faint); }
+  .opt p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .opt.is-rec .stack-frames { outline: 1px solid var(--ready); outline-offset: 4px; border-radius: 9px; }
+  .stack-frames { display: grid; gap: 10px; }
+  .cap { margin: 8px 0 0; color: var(--muted); font-size: 14px; max-width: 90ch; }
+
+  .flow { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 26px 24px; margin: 12px 0 0; padding: 0; list-style: none; counter-reset: st; }
+  .flow > li { counter-increment: st; }
+  .flow .do { display: flex; gap: 10px; align-items: baseline; margin: 0 0 7px; font-size: 14px; }
+  .flow .do::before { content: counter(st); flex: none; width: 21px; height: 21px; border-radius: 50%; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 700; line-height: 21px; text-align: center; }
+  .flow .see { margin: 7px 0 0; color: var(--muted); font-size: 14px; }
+
+  .rejected { padding-left: 1.1em; max-width: 100ch; }
+  .rejected li { margin: 0 0 7px; color: var(--muted); }
+  .rejected b { color: var(--ink); font-weight: 600; }
+  .wrap > footer { margin: 60px 0 0; padding: 14px 0 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+
+  .grey .rep { filter: grayscale(1); }
+  @media (max-width: 1000px) { .sum, .opts, .opts.two, .flow { grid-template-columns: minmax(0, 1fr); } }
+
+  /* ---------- frames: scripts/page.html, scoped to .rep, unchanged except where marked "state treatment" ---------- */
+  .rep {
+    --gutter: 28px; --mark: 11px; --code-w: 64px; --stage-w: 220px; --end: 16px; --gap: 10px;
+    --cols: var(--gutter) var(--mark) var(--code-w) minmax(0, 1fr) var(--stage-w) var(--end);
+    --x-mark: calc(var(--gutter) + var(--gap));
+    color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 8px;
+    padding: 22px 18px 18px; font: 15px/1.45 "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums; overflow: hidden;
+  }
+  /* The template's own narrow-window values (its max-width: 720px rule), for frames drawn side by side. */
+  .rep.narrow { --gutter: 14px; --stage-w: 96px; --end: 0px; --gap: 8px; padding: 18px 12px 14px; }
+  .rep.narrow .mini { display: none; }
+  .rep.narrow .stage, .rep.narrow .counts, .rep.narrow .group h3 .span { white-space: normal; }
+  .rep.full { padding: 40px 28px 40px; }
+  .rep .grid { display: grid; grid-template-columns: var(--cols); column-gap: var(--gap); align-items: baseline; }
+  .rep a { color: var(--link); text-decoration: none; cursor: pointer; }
+  .rep code { font: 13px/1 ui-monospace, Menlo, monospace; }
+  .rep .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; padding-left: var(--x-mark); }
+  .rep h1 { margin: 0; font-size: 38px; line-height: 1.1; font-weight: 600; letter-spacing: -0.015em; }
+  .rep .sub { margin: 8px 0 0; color: var(--muted); }
+  .rep .theme { flex: none; font: inherit; font-size: 13px; color: var(--muted); background: var(--panel); border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; }
+  .rep .trackrow { margin-top: 24px; }
+  .rep .track { grid-column: 2 / 5; align-self: center; display: flex; gap: 3px; height: 16px; }
+  .rep .track .seg { border-radius: 3px; min-width: 6px; background: var(--c); }
+  .rep .counts { grid-column: 5; text-align: right; white-space: nowrap; font-size: 14px; color: var(--muted); }
+  .rep .trackrow .counts { color: var(--ink); font-weight: 600; }
+
+  .rep .s-draft { --c: var(--draft); } .rep .s-ci { --c: var(--ci); } .rep .s-review { --c: var(--review); }
+  .rep .s-ready { --c: var(--ready); } .rep .s-queue { --c: var(--queue); } .rep .s-merged { --c: var(--merged); }
+  .rep .mark { grid-column: 2; position: relative; display: inline-block; width: var(--mark); }
+  .rep .mark::after { content: "\00a0"; }
+  .rep .mark::before { content: ""; position: absolute; left: 0; top: calc(50% - 5.5px); width: 11px; height: 11px; background: var(--panel); border: 1.5px solid var(--c); border-radius: 50%; box-sizing: border-box; }
+  .rep .s-ci .mark::before { border-radius: 2px; }
+  .rep .s-review .mark::before { background: linear-gradient(90deg, var(--c) 50%, var(--panel) 50%); }
+  .rep .s-ready .mark::before { border-radius: 2px; background: var(--c); }
+  .rep .s-queue .mark::before { border: 0; background: var(--c); clip-path: polygon(50% 0, 100% 100%, 0 100%); border-radius: 0; }
+  .rep .s-merged .mark::before { background: var(--c); }
+
+  .rep .milestone { margin-top: 0; }
+  .rep.full .milestone { margin-top: 56px; }
+  .rep h2 { margin: 0; font-size: 22px; font-weight: 600; letter-spacing: -0.005em; }
+  .rep .pr.card { background: var(--panel); box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line); }
+  .rep .card-first { margin-top: 6px; padding-top: 14px !important; border-top-left-radius: 8px; border-top-right-radius: 8px; box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line), inset 0 1px 0 var(--line) !important; }
+  .rep .card-last { margin-bottom: 6px; padding-bottom: 14px !important; border-bottom-left-radius: 8px; border-bottom-right-radius: 8px; box-shadow: inset 1px 0 0 var(--line), inset -1px 0 0 var(--line), inset 0 -1px 0 var(--line) !important; }
+  .rep .card-first.card-last { box-shadow: inset 0 0 0 1px var(--line) !important; }
+
+  .rep .milestone > header { padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+  .rep .milestone > header h2 { grid-column: 2 / 4; }
+  .rep .milestone > header .mini { grid-column: 4; justify-self: end; }
+  .rep .mini { display: flex; gap: 2px; width: 160px; height: 5px; align-self: center; }
+  .rep .mini .seg { border-radius: 2px; background: var(--c); }
+
+  .rep .group { margin-top: 30px; }
+  .rep .milestone > header + .group { margin-top: 22px; }
+  .rep .group h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; color: var(--ink); }
+  .rep .group h3 .name { grid-column: 3 / 5; }
+  .rep .g-single h3, .rep .g-integration h3 { font-size: 14px; color: var(--muted); }
+
+  .rep .rows { position: relative; margin: 0; padding: 0; list-style: none; }
+  .rep .pr { position: relative; padding: 4px 0; line-height: 1.6; }
+  .rep .pr.open { padding: 10px 0; }
+  .rep .tree > .pr::before { content: ""; position: absolute; left: calc(var(--x-mark) + 5px); top: 0; bottom: 0; border-left: 1px solid var(--rail); }
+  .rep .tree > .pr:first-child::before { top: -6px; }
+  .rep .tree > .pr:last-child::before { bottom: auto; height: 16px; }
+  .rep .tree > .pr.open:last-child::before { height: 22px; }
+  .rep .tree > .pr.card-first:last-child::before { height: 26px; }
+  .rep .tree .mark { z-index: 1; }
+  .rep a.code, .rep .code.none { grid-column: 3; justify-self: start; }
+  .rep a.code { font: 700 13px/1.35 ui-monospace, "SF Mono", Menlo, monospace; color: var(--ink); background: var(--code-bg); border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; white-space: nowrap; }
+  .rep .what { grid-column: 4; min-width: 0; }
+  .rep a.title { color: var(--muted); font-weight: 400; }
+  .rep .pr:not(.merged) a.title { color: color-mix(in srgb, var(--ink) 82%, var(--bg)); }
+  .rep .stage { grid-column: 5; color: var(--c); font-size: 14px; font-weight: 600; text-align: right; white-space: nowrap; }
+  .rep .stage small { display: block; font-weight: 500; color: var(--faint); font-size: 12px; }
+  .rep .s-merged .title { color: var(--muted); }
+  .rep .blockers { grid-column: 4 / 6; display: flex; flex-wrap: wrap; gap: 6px; margin: 5px 0 2px; padding: 0; list-style: none; }
+  .rep .blockers li { font-size: 13px; line-height: 1.3; padding: 2px 8px 2px 18px; border-radius: 4px; position: relative; }
+  .rep .blockers.empty { height: calc(13px * 1.3 + 4px); }
+  .rep .blockers li::before { content: ""; position: absolute; left: 7px; top: 7px; width: 6px; height: 6px; }
+  .rep .blockers .red { color: var(--red); background: var(--red-bg); }
+  .rep .blockers .red::before { background: var(--red); }
+  .rep .blockers .amber { color: var(--amber); background: var(--amber-bg); }
+  .rep .blockers .amber::before { border: 1px solid var(--amber); border-radius: 50%; width: 5px; height: 5px; }
+  .rep .pr.attn-red::after, .rep .pr.attn-amber::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; }
+  .rep .pr.attn-red::after { background: var(--red); }
+  .rep .pr.attn-amber::after { background: repeating-linear-gradient(to bottom, var(--amber) 0 4px, transparent 4px 7px); }
+
+  .rep .pr.merged { --c: var(--faint); }
+  .rep .pr.merged .title, .rep .pr.merged .stage { color: var(--faint); font-weight: 500; }
+  .rep .pr.merged a.code { color: var(--faint); background: transparent; border-color: transparent; font-weight: 400; }
+  .rep .milestone.all-merged > header h2, .rep .milestone.all-merged .counts { color: var(--faint); font-weight: 500; }
+  .rep .milestone.all-merged .mini { opacity: 0.45; }
+  .rep .group.all-merged h3 { color: var(--faint); font-weight: 500; }
+  .rep footer { margin-top: 56px; padding: 14px 0 0 var(--x-mark); border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .rep footer p { margin: 4px 0; max-width: 80ch; }
+
+  /* ---------- state treatment, option A: an edge per category ---------- */
+  .rep .pr.e-need::after, .rep .pr.e-run::after, .rep .pr.e-wait::after { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 1px; }
+  .rep .pr.e-need::after { background: var(--red); }
+  .rep .pr.e-run::after { background: repeating-linear-gradient(to bottom, var(--review) 0 4px, transparent 4px 7px); background-size: 2px 7px; animation: march 0.7s linear infinite; }
+  .rep .pr.e-wait::after { background: repeating-linear-gradient(to bottom, var(--muted) 0 2px, transparent 2px 5px); }
+  @keyframes march { to { background-position: 0 7px; } }
+
+  /* ---------- state treatment, option B: rows grouped by category inside the stack card ---------- */
+  .rep .pr.sub { padding: 6px 0 0; line-height: 1.3; margin: 0; }
+  .rep .pr.sub.card-first { margin-top: 6px; }
+  .rep .pr.sub.card-first { padding-top: 12px !important; }
+  .rep .pr.sub .subname { grid-column: 3 / 5; font-size: 12px; font-weight: 500; color: var(--faint); }
+
+  /* ---------- state treatment, option C: one word on the right, loud only for Needs you ---------- */
+  .rep .cw { font-weight: 600; }
+  .rep .cw-need { color: var(--red); }
+  .rep .cw-run { color: var(--ink); }
+  .rep .cw-wait { color: var(--muted); font-weight: 500; }
+  .rep .pr.has-why .blockers { grid-column: 4; }
+  .rep .why { grid-column: 5; grid-row: 2; align-self: start; margin-top: 5px; text-align: right; font-size: 12px; line-height: 1.3; font-weight: 500; color: var(--faint); white-space: nowrap; }
+  .rep.narrow .why { white-space: normal; }
+  .rep.narrow .milestone > header .counts { grid-column: 4 / 6; }
+  .rep .ring { display: inline-block; width: 10px; height: 10px; margin-right: 6px; border-radius: 50%; box-sizing: border-box; vertical-align: -0.5px;
+    border: 1.5px solid color-mix(in srgb, var(--review) 25%, transparent); border-top-color: var(--review); border-right-color: var(--review); animation: spin 0.9s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .reduced .rep *, .reduced .rep *::after { animation: none !important; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header class="head">
+  <div>
+    <h1>Which pull requests need me, which are running, which wait</h1>
+    <p>How one row of the pr-overview report shows what its pull request asks of you, so the whole list reads at a glance. It settles the categories first, then compares three ways to draw them. Every project, pull request, title and name here is invented.</p>
+    <ul class="toc">
+      <li><a href="#summary">Summary</a></li>
+      <li><a href="#cats">1. The categories</a></li>
+      <li><a href="#picture">The design in one picture</a></li>
+      <li><a href="#options">2. How a row shows its category</a></li>
+      <li><a href="#life">3. One pull request from draft to merged</a></li>
+      <li><a href="#edges">Edge cases</a></li>
+      <li><a href="#rejected">Rejected</a></li>
+    </ul>
+  </div>
+  <div class="btns">
+    <button class="btn" id="theme" type="button">Dark mode</button>
+    <button class="btn" id="motion" type="button">Preview reduced motion</button>
+    <button class="btn" id="grey" type="button">Preview greyscale</button>
+  </div>
+</header>
+
+<section id="summary" class="sum">
+  <div>
+    <h3>Recommended</h3>
+    <ul>
+      <li><b>One word on the right says what a PR asks of you.</b> Needs you, Running or Waiting, in the column that holds Review and In queue today. A small line under it says why: "queue it", "merge queue, 2nd", "review by mira-o".</li>
+      <li><b>Only Needs you is loud.</b> A red word and the solid edge on the card's left side. The chips under the title say what to fix.</li>
+      <li><b>Running moves.</b> A small turning ring before the word: checks, a review bot, the merge queue, a deploy. Nothing else on the page moves.</li>
+      <li><b>Waiting and drafts stay quiet.</b> Waiting is a muted word; a draft shows no word, only its hollow grey shape.</li>
+      <li><b>Merged stays dimmed</b>, as today.</li>
+      <li><b>The counts lead with you:</b> "4 need you, 9 open, 3 merged".</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Changes to the skill</h3>
+    <ul>
+      <li><b>New: a category per PR</b> in <code>overview.py</code>, from the table in section 1, one per PR, Needs you first when two apply. Tests pin each row of that table.</li>
+      <li><b>PR row:</b> the stage word becomes the category word and its reason line. The words Review, Ready to queue and In queue go; the stage shape and its tooltip stay.</li>
+      <li><b>The edge:</b> only Needs you gets it, solid. The dashed amber edge goes.</li>
+      <li><b>Chips:</b> "waiting for review: …" goes; its names move into the line under Waiting. Two Needs you reasons have no chip and use the line: "mark it ready", "queue it".</li>
+      <li><b>Counts:</b> "N need you, N open, N merged" for the project and each milestone. "In review" goes.</li>
+      <li><b>Motion:</b> the ring turns linearly and forever, and stops under reduced motion. SKILL.md "What the report shows" says all of the above.</li>
+    </ul>
+  </div>
+  <div>
+    <h3>Open questions</h3>
+    <ul>
+      <li><b>Is an approved PR ready to queue yours?</b> Recommended: yes, Needs you "queue it", since one click is left and only you make it. Then "Done for now" holds nothing and goes.</li>
+      <li><b>When is a draft ready for review?</b> Recommended: green checks, nothing running, no open threads. Then it is Needs you "mark it ready"; before that it is a draft.</li>
+      <li><b>Red checks on a draft: yours?</b> Recommended: no, it stays a draft with its chip, since the agent working the draft fixes it.</li>
+      <li><b>How does the report tell flaky red?</b> Recommended: it does not guess. Red is Needs you; once rerun, the check is running and the PR is Running.</li>
+      <li><b>Does a deploy to QA show among the checks?</b> Not checked: one scripted gh call on a QA integration PR settles it. Recommended: count it as running only if it is a check.</li>
+    </ul>
+  </div>
+</section>
+
+<section id="cats">
+  <h2>1. The categories</h2>
+  <p class="lede">The report knows each PR's stage (draft, CI, review, ready to queue, in queue, merged) and what blocks it. A glance needs one thing more: what the PR asks of you. Five categories cover every PR, ordered by what they ask. Each PR has exactly one; when two apply, the higher one wins.</p>
+  <table class="map">
+    <tr><th>Category</th><th>Asks of you</th><th>When, from what GitHub says</th><th>The row shows</th></tr>
+    <tr><td>Needs you</td><td>Act now</td>
+      <td><ul>
+        <li>a check failing (its newest run), a conflict with its base, changes requested, removed from the merge queue</li>
+        <li>an open review thread from anyone but the PR's author, people or bots</li>
+        <li>approved (or no review required), checks green, not in the queue, and its base is the default branch</li>
+        <li>a draft with green checks, nothing running and no open threads</li>
+      </ul></td>
+      <td>"Needs you" in red, the solid edge; the chips, or "queue it" / "mark it ready" when no chip says why</td></tr>
+    <tr><td>Running</td><td>Nothing; it moves by itself</td>
+      <td><ul>
+        <li>a check running, a review bot's included</li>
+        <li>in the merge queue</li>
+        <li>a deploy to QA running, if it shows as a check (not checked)</li>
+      </ul></td>
+      <td>a turning ring and "Running"; the line names the check, or "merge queue, 2nd", or "deploy to QA"</td></tr>
+    <tr><td>Waiting</td><td>Nothing; someone else acts</td>
+      <td><ul>
+        <li>reviewers requested and not answered</li>
+        <li>approved, but it sits on a PR below that is still open</li>
+      </ul></td>
+      <td>a muted "Waiting"; the line says on whom: "review by mira-o", "on M1-3"</td></tr>
+    <tr><td>Draft</td><td>Nothing yet</td>
+      <td><ul><li>a draft with anything running, failing or open</li></ul></td>
+      <td>no word; the hollow grey shape and any chips</td></tr>
+    <tr><td>Merged</td><td>Nothing, ever</td>
+      <td><ul><li>merged, on QA, released; closed rows look the same and keep their strike-through</li></ul></td>
+      <td>one dimmed line off the card, as today</td></tr>
+  </table>
+  <p class="note"><b>Changed from the first list.</b> Done for now goes. A PR approved and ready to queue still needs one click from you, so it is Needs you. A queued PR is moving, so it is Running. Processing is called Running here, after the rule that running things move.</p>
+</section>
+
+<section id="picture">
+  <h2>The design in one picture</h2>
+  <p class="lede">The whole report for an invented project, Payment reminders: M0 merged, M1 open with one PR in every category. Your eye finds the four red words and edges first; the turning rings tell you what is still going. This frame follows the page theme.</p>
+  <div class="rep full" id="pic"></div>
+</section>
+
+<section id="options">
+  <h2>2. How a row shows its category</h2>
+  <p class="lede">The same M1 in each option, in a narrow window so the three fit side by side: light above, dark below. Four PRs need you (M1-5, M1-9, M1-10, M1-11), four are running (M1-3, M1-4, M1-12 and the QA branch), one waits (M1-7), one is a draft (M1-8), three are merged.</p>
+  <div class="opts">
+    <div class="opt">
+      <div class="stack-frames"><div class="rep narrow" data-t="light" data-opt="A"></div><div class="rep narrow" data-t="dark" data-opt="A"></div></div>
+      <h4>A. An edge per category</h4><span class="no">Not recommended</span>
+      <p>Solid for Needs you, moving dashes for Running, dots for Waiting. Three edges on one card read as one striped column, M1-9 and M1-10 never say why they need you, and the patterns need the legend you dropped.</p>
+    </div>
+    <div class="opt">
+      <div class="stack-frames"><div class="rep narrow" data-t="light" data-opt="B"></div><div class="rep narrow" data-t="dark" data-opt="B"></div></div>
+      <h4>B. Rows grouped by category inside each stack</h4><span class="no">Not recommended</span>
+      <p>Needs you rises to the top of every card, but the stack no longer reads in merge order, the tree guide goes, and rows jump between groups on every refresh.</p>
+    </div>
+    <div class="opt is-rec">
+      <div class="stack-frames"><div class="rep narrow" data-t="light" data-opt="C"></div><div class="rep narrow" data-t="dark" data-opt="C"></div></div>
+      <h4>C. One word on the right, loud only for Needs you</h4><span class="rec">Recommended</span>
+      <p>Every open row answers "what does it ask of me" in the same place and in plain words; only Needs you is red, only Running moves, and the stack keeps its order.</p>
+    </div>
+  </div>
+</section>
+
+<section id="life">
+  <h2>3. One pull request from draft to merged</h2>
+  <p class="lede">M1-9, "Preview a reminder", through its life in the recommended design. Each frame is a crop of its stack card. The word on the right changes only when what the PR asks of you changes.</p>
+  <ol class="flow" id="flow"></ol>
+</section>
+
+<section id="edges">
+  <h2>Edge cases</h2>
+  <div class="opts two">
+    <div class="opt"><div class="rep" id="edge1"></div>
+      <p class="cap"><b>Two reasons at once.</b> M1-4's checks are still running and a reviewer left a thread. Needs you wins: the thread is yours now, and the checks finish without you. The chip says what to do.</p></div>
+    <div class="opt"><div class="rep" id="edge2"></div>
+      <p class="cap"><b>Nothing needs you.</b> M2 has a queued PR, an approved one that sits on it, and a draft. No red anywhere and "0 need you" in the counts: you can close the page.</p></div>
+  </div>
+</section>
+
+<section id="rejected">
+  <h2>Rejected</h2>
+  <ul class="rejected">
+    <li><b>A Needs you list at the top of the page.</b> You removed it before: the same PR in two places, and the list says less than the row.</li>
+    <li><b>Colouring the stage shape by category.</b> Colour alone carries it, and the shape already means the stage.</li>
+    <li><b>New category marks in the right column (square, circle, dash).</b> A filled square already means ready to queue on the left; one shape would mean two things.</li>
+    <li><b>A pulsing or blinking Needs you.</b> Motion means running. A thing that waits for you stays still.</li>
+    <li><b>Keeping Done for now as its own word.</b> No PR lands in it once ready to queue is yours and a queued PR is running.</li>
+    <li><b>A legend for the words.</b> The words read themselves; the stage shape keeps its tooltip.</li>
+  </ul>
+</section>
+
+<footer>pr-overview design storyboard: how each pull request's state reads at a glance, 2026-11-30. All content is invented.</footer>
+</div>
+
+<script>
+/* One invented project. Each open PR: stage s (the template's stages), category cat, today's chips,
+   the reason line why (option C), the queue position pos. */
+const M0 = { name: "M0", groups: [{ kind: "single", title: "Not stacked", rows: [
+  { c: "M0-1", t: "Add the reminders feature flag", s: "merged" },
+  { c: "M0-2", t: "Index invoices by due date", s: "merged" },
+  { c: "M0-3", t: "Record when an invoice was last chased", s: "merged" },
+] }] };
+const M1 = { name: "M1", groups: [
+  { kind: "stack", title: "Backend", rows: [
+    { c: "M1-1", t: "Add the reminder schedule", s: "merged" },
+    { c: "M1-2", t: "Send the first reminder", s: "merged" },
+    { c: "M1-3", t: "Stop reminders once paid", s: "queue", pos: 2, cat: "run", why: "merge queue, 2nd" },
+    { c: "M1-4", t: "Let customers pause reminders", s: "ci", cat: "run", why: "unit tests" },
+    { c: "M1-5", t: "Add an opt-out link", s: "review", cat: "need", chips: [["amber", "2 open review threads (from people)"]] },
+  ] },
+  { kind: "stack", title: "Frontend", rows: [
+    { c: "M1-6", t: "Add the reminders tab", s: "merged" },
+    { c: "M1-7", t: "Show the reminder timeline", s: "review", cat: "wait", why: "review by mira-o", chips: [["amber", "waiting for review: mira-o"]] },
+    { c: "M1-8", t: "Edit the reminder wording", s: "draft", cat: "draft" },
+    { c: "M1-9", t: "Preview a reminder", s: "draft", cat: "need", why: "mark it ready" },
+  ] },
+  { kind: "single", title: "Not stacked", rows: [
+    { c: "M1-10", t: "Backfill reminder dates", s: "ready", cat: "need", why: "queue it" },
+    { c: "M1-11", t: "Log each reminder sent", s: "ci", cat: "need", chips: [["red", "CI failing: unit tests (4 shards)"]] },
+    { c: "M1-12", t: "Retry a bounced reminder", s: "ci", cat: "run", why: "review-bot" },
+  ] },
+  { kind: "integration", title: "QA integration, never merged", rows: [
+    { c: "M1-QA", t: "All of M1 on one branch", s: "ci", cat: "run", why: "deploy to QA", qa: true },
+  ] },
+] };
+
+const STAGE = { draft: "Draft", ci: "CI", review: "Review", ready: "Ready to queue", queue: "In queue", merged: "Merged" };
+const ORDER = ["need", "run", "wait", "draft"];
+const SUBNAME = { need: "Needs you", run: "Running", wait: "Waiting", draft: "Draft" };
+const esc = (x) => String(x).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
+const isOpen = (r) => r.s !== "merged";
+
+function chipsFor(r, opt) {
+  let list = r.chips || [];
+  if (opt === "C") list = list.filter(([, text]) => !text.startsWith("waiting for review"));
+  return list;
+}
+function todayWord(r) {
+  if (r.s === "review") return "Review";
+  if (r.s === "ready") return "Ready to queue";
+  if (r.s === "queue") return "In queue, position " + r.pos;
+  return "";
+}
+function stageCol(r, opt) {
+  if (!isOpen(r)) return "";
+  if (opt !== "C") return esc(todayWord(r));
+  if (r.cat === "need") return `<span class="cw cw-need">Needs you</span>`;
+  if (r.cat === "run") return `<span class="cw cw-run"><i class="ring" aria-hidden="true"></i>Running</span>`;
+  if (r.cat === "wait") return `<span class="cw cw-wait">Waiting</span>`;
+  return "";
+}
+function edgeFor(r, opt) {
+  if (!isOpen(r)) return "";
+  if (opt === "A") return { need: " e-need", run: " e-run", wait: " e-wait" }[r.cat] || "";
+  if (opt === "C") return r.cat === "need" ? " attn-red" : "";
+  const levels = (r.chips || []).map(([l]) => l);
+  return levels.includes("red") ? " attn-red" : levels.length ? " attn-amber" : "";
+}
+function row(r, opt, card) {
+  const chips = chipsFor(r, opt).map(([l, text]) => `<li class="${l}">${esc(text)}</li>`).join("");
+  /* Option C: the reason sits on the chip line, under the word, so every open row keeps one height. */
+  const why = opt === "C" && isOpen(r) && r.why ? `<span class="why">${esc(r.why)}</span>` : "";
+  const kind = (isOpen(r) ? " open" : " merged") + (why ? " has-why" : "");
+  return `<li class="pr grid s-${r.s}${kind}${card}${edgeFor(r, opt)}">`
+    + `<span class="mark" title="${STAGE[r.s]}" aria-hidden="true"></span>`
+    + `<a class="code" title="${esc(r.c)}">${esc(r.c)}</a>`
+    + `<span class="what"><a class="title">${esc(r.t)}</a></span>`
+    + `<span class="stage">${stageCol(r, opt)}</span>`
+    + (chips ? `<ul class="blockers">${chips}</ul>` : isOpen(r) ? `<ul class="blockers empty" aria-hidden="true"></ul>` : "")
+    + why + `</li>`;
+}
+/* A run of open items sits on one card, as in card_classes(). */
+function cardify(items) {
+  return items.map((it, i) => {
+    if (!it.open) return "";
+    const prev = items[i - 1], next = items[i + 1];
+    return " card" + (!prev || !prev.open ? " card-first" : "") + (!next || !next.open ? " card-last" : "");
+  });
+}
+function group(g, opt) {
+  let items;
+  if (opt === "B") {
+    items = [];
+    for (const cat of ORDER) {
+      const rs = g.rows.filter((r) => isOpen(r) && r.cat === cat);
+      if (!rs.length) continue;
+      items.push({ open: true, sub: SUBNAME[cat] });
+      rs.forEach((r) => items.push({ open: true, r }));
+    }
+    g.rows.filter((r) => !isOpen(r)).forEach((r) => items.push({ open: false, r }));
+  } else {
+    items = g.rows.map((r) => ({ open: isOpen(r), r }));
+  }
+  const cards = cardify(items);
+  const html = items.map((it, i) => it.sub
+    ? `<li class="pr sub grid${cards[i]}"><span class="subname">${it.sub}</span></li>`
+    : row(it.r, opt, cards[i])).join("");
+  const tree = g.kind === "stack" && opt !== "B" ? " tree" : "";
+  const allMerged = g.rows.every((r) => !isOpen(r)) ? " all-merged" : "";
+  return `<div class="group g-${g.kind}${allMerged}"><h3 class="grid"><span class="name">${esc(g.title)}</span></h3><ul class="rows${tree}">${html}</ul></div>`;
+}
+function tally(rows) {
+  const t = {};
+  rows.filter((r) => !r.qa).forEach((r) => { t[r.s] = (t[r.s] || 0) + 1; });
+  return t;
+}
+function segs(t) {
+  return ["draft", "ci", "review", "ready", "queue", "merged"].filter((k) => t[k])
+    .map((k) => `<span class="seg s-${k}" style="flex:${t[k]}"></span>`).join("");
+}
+function countLine(rows) {
+  rows = rows.filter((r) => !r.qa);
+  const need = rows.filter((r) => r.cat === "need").length;
+  const open = rows.filter(isOpen).length;
+  return `${need} need you, ${open} open, ${rows.length - open} merged`;
+}
+function milestone(m, opt) {
+  const rows = m.groups.flatMap((g) => g.rows);
+  const settled = rows.every((r) => !isOpen(r)) ? " all-merged" : "";
+  return `<section class="milestone${settled}"><header class="grid"><h2>${m.name}</h2>`
+    + `<span class="mini" aria-hidden="true">${segs(tally(rows))}</span><span class="counts">${countLine(rows)}</span></header>`
+    + m.groups.map((g) => group(g, opt)).join("") + `</section>`;
+}
+
+/* The options, each in light and dark. */
+document.querySelectorAll("[data-opt]").forEach((el) => { el.innerHTML = milestone(M1, el.dataset.opt); });
+
+/* The whole report, recommended design. */
+const all = [...M0.groups, ...M1.groups].flatMap((g) => g.rows);
+document.getElementById("pic").innerHTML =
+  `<div class="top"><div><h1>Payment reminders</h1><p class="sub">15 pull requests and 1 QA integration PR in <a>example-org/ledger</a>, read 30 Nov 2026, 09:12</p></div><button class="theme" type="button" tabindex="-1">Dark</button></div>`
+  + `<div class="trackrow grid"><div class="track">${segs(tally(all))}</div><span class="counts">${countLine(all)}</span></div>`
+  + milestone(M0, "C") + milestone(M1, "C")
+  + `<footer><p>A report, not a live view. Regenerate it with <code>overview.py --area .ai-notes/payment-reminders --label payment-reminders</code> from the pr-overview skill.</p></footer>`;
+
+/* The life of M1-9, one state per frame. */
+const life = [
+  ["The agent opens M1-9 as a draft; checks run.", { s: "draft", cat: "draft" }, "No word: nothing for you yet. The hollow grey shape says draft."],
+  ["Checks pass and the review bot's threads are resolved.", { s: "draft", cat: "need", why: "mark it ready" }, "Red word and edge: it is yours. The line says the one thing to do."],
+  ["You mark it ready; mira-o is asked to review.", { s: "review", cat: "wait", why: "review by mira-o" }, "Waiting, muted. The line says on whom."],
+  ["mira-o leaves two threads.", { s: "review", cat: "need", chips: [["amber", "2 open review threads (from people)"]] }, "Needs you again; the chip says why, so the line stays empty."],
+  ["You answer, she approves, you add it to the queue.", { s: "queue", pos: 3, cat: "run", why: "merge queue, 3rd" }, "The ring turns: it moves without you."],
+  ["It merges.", { s: "merged" }, "One dimmed line off the card. The eye skips it."],
+];
+document.getElementById("flow").innerHTML = life.map(([doLine, st, see], i) => {
+  const r = Object.assign({ c: "M1-9", t: "Preview a reminder" }, st);
+  const card = isOpen(r) ? " card card-first card-last" : "";
+  return `<li><p class="do">${esc(doLine)}</p><div class="rep narrow"><ul class="rows">${row(r, "C", card)}</ul></div><p class="see">${esc(see)}</p></li>`;
+}).join("");
+
+/* Edge cases. */
+document.getElementById("edge1").innerHTML = `<ul class="rows">${row({ c: "M1-4", t: "Let customers pause reminders", s: "ci", cat: "need", chips: [["amber", "1 open review thread (from people)"]] }, "C", " card card-first card-last")}</ul>`;
+document.getElementById("edge2").innerHTML = milestone({ name: "M2", groups: [{ kind: "stack", title: "Backend", rows: [
+  { c: "M2-1", t: "Send reminders by text message", s: "queue", pos: 1, cat: "run", why: "merge queue, 1st" },
+  { c: "M2-2", t: "Let customers pick the channel", s: "ready", cat: "wait", why: "on M2-1" },
+  { c: "M2-3", t: "Count reminders per channel", s: "draft", cat: "draft" },
+] }] }, "C");
+
+/* Theme: ?theme=light|dark wins (for headless screenshots), then the button, then the system. */
+const root = document.documentElement, btn = document.getElementById("theme");
+const mq = matchMedia("(prefers-color-scheme: dark)");
+let picked = new URLSearchParams(location.search).get("theme");
+const apply = () => {
+  const dark = picked ? picked === "dark" : mq.matches;
+  root.dataset.theme = dark ? "dark" : "light";
+  btn.textContent = dark ? "Light mode" : "Dark mode";
+};
+mq.addEventListener("change", apply);
+btn.onclick = () => { picked = root.dataset.theme === "dark" ? "light" : "dark"; apply(); };
+apply();
+
+const mo = document.getElementById("motion");
+mo.onclick = () => { const on = document.body.classList.toggle("reduced"); mo.textContent = on ? "Preview motion" : "Preview reduced motion"; };
+const gr = document.getElementById("grey");
+gr.onclick = () => { const on = document.body.classList.toggle("grey"); gr.textContent = on ? "Preview colour" : "Preview greyscale"; };
+
+/* Full page height for shoot.py. */
+const mark = () => { root.dataset.h = root.scrollHeight; };
+mark();
+document.fonts.ready.then(mark);
+</script>
+</body>
+</html>
