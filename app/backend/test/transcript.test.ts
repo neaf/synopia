@@ -54,7 +54,8 @@ test('tools: verbs, states, ids and skipped records', () => {
   assert.deepEqual([byId(t, 'toolu_grep1').verb, byId(t, 'toolu_grep1').obj], ['Searched', 'TODO']);
   assert.deepEqual([byId(t, 'toolu_mcp1').verb, byId(t, 'toolu_mcp1').obj], ['demo server', 'list open items']);
   assert.deepEqual([byId(t, 'toolu_ts1').verb, byId(t, 'toolu_ts1').obj], ['Loaded tools', 'WebFetch']);
-  assert.deepEqual([byId(t, 'toolu_fetch1').verb, byId(t, 'toolu_fetch1').state], ['Fetched', 'running']);
+  // no result, and a later message followed it: the thread moved past it (2026-12-01)
+  assert.deepEqual([byId(t, 'toolu_fetch1').verb, byId(t, 'toolu_fetch1').state], ['Fetched', 'stopped']);
   assert.equal(byId(t, 'toolu_bash1').toolUseId, undefined);
   assert.deepEqual(byId(t, 't-u9'), { id: 't-u9', k: 'you', ts: '2026-11-20T10:01:00.000Z', text: '/review the changelog' });
   assert.equal(byId(t, 't-u10').images, 2);
@@ -753,10 +754,11 @@ test("subagents' shells and monitors: changes reported, and they end when their 
   t.taskEnded('toolu_bmon1', 'stopped', '', '2026-11-20T13:07:00.000Z'); // the SDK's, by its tool use id
   assert.deepEqual(t.takeChanges().background, ['toolu_bmon1']);
   assert.equal(t.getBackground('toolu_bmon1')?.status, 'stopped');
-  // a background subagent whose meta says finished while its own shell runs waits on it (its notification not here yet)
+  // a background subagent whose meta says finished with no notification is over (2026-12-01; until then it waited on
+  // its own shell): that shell ended with it
   t.setAgent('bbbb0001', { agentType: 'general-purpose', description: 'Build image thumbnails', toolUseId: 'toolu_r1', finished: true });
   assert.ok(t.takeChanges().background.includes('toolu_bsh1'));
-  assert.deepEqual([t.getAgent('bbbb0001')?.running, t.getAgent('bbbb0001')?.waiting, t.getBackground('toolu_bsh1')?.status], [true, true, 'running']);
+  assert.deepEqual([t.getAgent('bbbb0001')?.running, t.getAgent('bbbb0001')?.noReport, t.getBackground('toolu_bsh1')?.status], [false, true, 'stopped']);
   t.pushAll([{ type: 'user', uuid: 'r-k1', timestamp: '2026-11-20T13:08:00.000Z', message: { role: 'user', content: '<task-notification>\n<task-id>bbbb0001</task-id>\n<tool-use-id>toolu_r1</tool-use-id>\n<status>killed</status>\n<summary>Agent "Build image thumbnails" was stopped</summary>\n</task-notification>' } }]);
   assert.ok(t.takeChanges().background.includes('toolu_bsh1'));
   assert.deepEqual([t.getAgent('bbbb0001')?.stopped, t.getBackground('toolu_bsh1')?.status, t.getBackground('toolu_bsh1')?.summary], [true, 'stopped', 'Ended with its subagent']);
@@ -905,10 +907,13 @@ test('background_tasks_changed: a foreground Bash or Agent in the live set is ba
   const t = new Transcript({ home: HOME });
   t.pushAll([
     typed('h-u1', 'Go', ago(5)),
-    replied('h-a1', ago(4), [{ type: 'tool_use', id: 'toolu_hb', name: 'Bash', input: { command: 'sleep 40; echo done', description: 'Wait' } }]),
-    replied('h-a2', ago(4), [{ type: 'tool_use', id: 'toolu_hag', name: 'Agent', input: { description: 'Look', prompt: 'x' } }]),
-    replied('h-a3', ago(4), [{ type: 'tool_use', id: 'toolu_hbg', name: 'Bash', input: { command: 'make', run_in_background: true } }]),
-    replied('h-a4', ago(4), [{ type: 'tool_use', id: 'toolu_hr', name: 'Read', input: { file_path: '/tmp/x' } }]),
+    // one message, one block per record (parallel tool uses share its id)
+    ...[
+      replied('h-a1', ago(4), [{ type: 'tool_use', id: 'toolu_hb', name: 'Bash', input: { command: 'sleep 40; echo done', description: 'Wait' } }]),
+      replied('h-a2', ago(4), [{ type: 'tool_use', id: 'toolu_hag', name: 'Agent', input: { description: 'Look', prompt: 'x' } }]),
+      replied('h-a3', ago(4), [{ type: 'tool_use', id: 'toolu_hbg', name: 'Bash', input: { command: 'make', run_in_background: true } }]),
+      replied('h-a4', ago(4), [{ type: 'tool_use', id: 'toolu_hr', name: 'Read', input: { file_path: '/tmp/x' } }]),
+    ].map((r) => ({ ...r, message: { ...(r.message as object), id: 'msg_h1' } })),
   ]);
   assert.equal(byId(t, 'toolu_hb').fg, undefined, 'not before the CLI registered it as a task');
   t.taskStarted('toolu_hb', 'bhb1');
@@ -988,7 +993,7 @@ test('a subagent waiting on its own background work runs, its shells run under i
   const { main, sub, sc, note } = waitingAgent();
   const a = () => main.getAgent('wwww0001')!, sh = () => main.getBackground('toolu_wsh')!;
   const status = () => transcriptStatus({ agents: main.agents().filter((x) => x.running).length, turn: false, lastAt: 0 }); // the main turn is over
-  assert.deepEqual([a().running, a().finished, a().waiting], [true, false, true], 'meta finished, no notification yet: waiting');
+  assert.deepEqual([a().running, a().finished, a().waiting], [false, true, false], 'meta finished, no notification yet: over until one says otherwise (2026-12-01)');
   main.pushAll([note('w-n1', ago(47), 'is waiting on its own background work', 'toolu_wag', 'Waiting for the bench.')]);
   assert.deepEqual([a().running, a().finished, a().waiting, a().stopped], [true, false, true, false], 'the waiting notification is not its end');
   assert.deepEqual([sh().status, sh().taskId, sh().agentId, main.getBackground('toolu_wmon')!.taskId], ['running', 'bw1', 'wwww0001', 'mw1'], 'its shell runs, the task id from its result text');
@@ -1030,6 +1035,104 @@ test('a background subagent that notified finished: a shell of its own with no n
   main.pushAll([note('w-n1', ago(47), 'finished', 'toolu_wag', 'Done.')]);
   assert.deepEqual([main.getAgent('wwww0001')!.running, main.getAgent('wwww0001')!.stopped], [false, false]);
   assert.deepEqual([main.getBackground('toolu_wsh')!.status, main.getBackground('toolu_wsh')!.summary], ['completed', 'Ended before its subagent finished']);
+});
+
+// docs/Claude Code transcripts.md "A subagent left with work the CLI still lists" (2026-12-01), invented content: the
+// subagent hands its report back while its shell and monitor are listed but gone; every wake ends "waiting" again.
+test('a subagent left with work the CLI still lists: done once no process of it runs, its tasks ended and stoppable', () => {
+  const { main, sub, sc, note } = waitingAgent();
+  const a = () => main.getAgent('wwww0001')!, sh = () => main.getBackground('toolu_wsh')!;
+  sub.pushAll([
+    { ...replied('w-s6', ago(45), [{ type: 'tool_use', id: 'toolu_whb', name: 'SubagentHandback', input: { message: 'The bench is done.' } }]), ...sc },
+    { ...toolResult('w-s7', ago(45), 'toolu_whb', { content: 'Report delivered.' }), ...sc },
+  ]);
+  main.setAgent('wwww0001', undefined);
+  assert.deepEqual(main.leftovers(), [], 'no "waiting" yet: not left over');
+  main.pushAll([{ type: 'system', subtype: 'turn_duration', durationMs: 1000, timestamp: ago(44) },
+    note('w-n1', ago(44), 'is waiting on its own background work', 'toolu_wag', 'Nothing left to do.')]);
+  const left = main.leftovers();
+  assert.deepEqual(left.map((l) => [l.agent, l.since, l.tasks.map((b) => b.toolUseId).sort()]), [['wwww0001', ago(45), ['toolu_wmon', 'toolu_wsh']]], 'its report went back; both tasks listed');
+  assert.deepEqual([a().running, a().waiting, sh().status], [true, true, 'running'], 'until Synopia finds no process, it waits');
+  assert.equal(main.setLeftover('wwww0001', ago(40)), true);
+  main.setAgent('wwww0001', undefined);
+  assert.deepEqual([a().running, a().finished, a().stopped, a().waiting], [false, true, false, false], 'done, not stopped');
+  assert.deepEqual([sh().status, sh().leftover, sh().end, sh().agentId], ['ended', true, ago(45), 'wwww0001'], 'its shell: ended, left over, at its report (its own end is unknown)');
+  assert.equal(main.getBackground('toolu_wmon')!.status, 'ended');
+  assert.equal(main.setLeftover('wwww0001', ago(39)), false, 'found again: no change');
+  // it wakes to say it has nothing left to do, many times: one line with a count, the repeats' replies folded
+  for (let i = 0; i < 3; i++) {
+    const at = 30 - i * 5;
+    main.pushAll([note(`w-n${i + 2}`, ago(at), 'is waiting on its own background work', null, 'Nothing left to do.'),
+      replied(`w-a${i + 9}`, ago(at - 1), [{ type: 'text', text: 'Still nothing to do.' }]),
+      { type: 'system', subtype: 'turn_duration', durationMs: 1000, timestamp: ago(at - 1) }]);
+  }
+  const lines = main.items.filter((i) => i.k === 'waitnote');
+  assert.deepEqual(lines.map((l) => [l.id, l.agent, l.n, l.ts, l.last]), [['waitnote:wwww0001', 'wwww0001', 4, ago(44), ago(20)]], 'one line, 4 notifications');
+  assert.equal(main.items.filter((i) => i.k === 'claude' && i.text === 'Still nothing to do.' && !i.folded).length, 0, 'replies to the repeats fold');
+  assert.deepEqual([a().running, sh().status], [false, 'ended'], 'its wakes write no tool use: still done');
+  // a repeat whose turn uses a tool shows what it said
+  main.pushAll([note('w-n9', ago(10), 'is waiting on its own background work', null, 'x'),
+    replied('w-a20', ago(9), [{ type: 'text', text: 'Checking the log.' }]),
+    replied('w-a21', ago(9), [{ type: 'tool_use', id: 'toolu_wrd', name: 'Read', input: { file_path: '/tmp/t/run.log' } }])]);
+  assert.equal(byId(main, 'w-a20:0').folded, undefined, 'unfolded by its tool use');
+  // a tool call by the subagent after its report: it works again
+  sub.pushAll([{ ...replied('w-s8', ago(5), [{ type: 'tool_use', id: 'toolu_wls', name: 'Bash', input: { command: 'ls' } }]), ...sc }]);
+  main.setAgent('wwww0001', undefined);
+  assert.deepEqual([main.leftovers().length, a().running, sh().status], [0, true, 'running'], 'no longer left over');
+});
+
+test('a subagent left with work: a failed handback is no report, and a stop of a leftover task ends it as killed', () => {
+  const { main, sub, sc, note } = waitingAgent();
+  sub.pushAll([
+    { ...replied('w-s6', ago(45), [{ type: 'tool_use', id: 'toolu_whb', name: 'SubagentHandback', input: { message: 'x' } }]), ...sc },
+    { ...toolResult('w-s7', ago(45), 'toolu_whb', { content: 'Error: no caller.', is_error: true }), ...sc },
+  ]);
+  main.setAgent('wwww0001', undefined);
+  main.pushAll([note('w-n1', ago(44), 'is waiting on its own background work', 'toolu_wag', 'x')]);
+  assert.deepEqual(main.leftovers(), [], 'an error result: not handed back');
+  sub.pushAll([{ ...toolResult('w-s8', ago(43), 'toolu_whb', { content: 'Report delivered.' }), ...sc }]);
+  main.setAgent('wwww0001', undefined);
+  assert.equal(main.leftovers().length, 1);
+  main.setLeftover('wwww0001', ago(40));
+  main.taskEnded('toolu_wsh', 'stopped', '', ago(2), 'bw1'); // the SDK's notification after stopTask
+  assert.deepEqual([main.getBackground('toolu_wsh')!.status, main.getBackground('toolu_wmon')!.status], ['stopped', 'ended']);
+});
+
+// docs/Claude Code transcripts.md "A subagent that ended without a word" and "A step with no result" (2026-12-01),
+// invented content: its file ends on a tool result and two attachments, or on a step with no result and a later text.
+test('a subagent whose meta says finished with no notification: over, ended without a report, its open steps stopped', () => {
+  const sc = { isSidechain: true, agentId: 'nnnn0001' };
+  const main = new Transcript({ home: HOME });
+  main.pushAll([typed('n-u1', 'Look into the flaky test', ago(90)),
+    replied('n-a1', ago(89), [{ type: 'tool_use', id: 'toolu_nag', name: 'Agent', input: { description: 'Find the flake', prompt: 'x', run_in_background: true } }]),
+    { ...toolResult('n-r1', ago(89), 'toolu_nag', { content: 'Async agent launched successfully.' }), toolUseResult: { isAsync: true, status: 'async_launched', agentId: 'nnnn0001' } }]);
+  const sub = new Transcript({ home: HOME, sidechain: true });
+  sub.pushAll([
+    { ...typed('n-s0', 'Find the flake.', ago(89)), ...sc },
+    { ...replied('n-s1', ago(80), [{ type: 'tool_use', id: 'toolu_ngr', name: 'Grep', input: { pattern: 'retry' } }]), ...sc },
+    { ...toolResult('n-s2', ago(80), 'toolu_ngr'), ...sc },
+    { type: 'attachment', uuid: 'n-s3', timestamp: ago(80), attachment: { type: 'hook_cancelled' }, ...sc },
+    { type: 'attachment', uuid: 'n-s4', timestamp: ago(80), attachment: { type: 'total_tokens_reminder' }, ...sc },
+  ]);
+  main.setAgent('nnnn0001', { agentType: 'general-purpose', description: 'Find the flake', toolUseId: 'toolu_nag', requestShape: 'background' }, sub);
+  main.takeChanges();
+  assert.equal(main.getAgent('nnnn0001')!.running, true, 'no finished in its meta: it thinks');
+  main.setAgent('nnnn0001', { agentType: 'general-purpose', description: 'Find the flake', toolUseId: 'toolu_nag', requestShape: 'background', finished: true });
+  main.takeChanges();
+  const a = main.getAgent('nnnn0001')!;
+  assert.deepEqual([a.running, a.finished, a.stopped, a.waiting, a.noReport], [false, true, false, false, true], 'over, with no report');
+  assert.equal(byId(main, 'toolu_nag').state, 'done', 'its Agent step is not running either');
+  // a step with no result in it: stopped once it is over, and at once when a later message follows it
+  sub.pushAll([{ ...replied('n-s5', ago(70), [{ type: 'tool_use', id: 'toolu_nyt', name: 'Bash', input: { command: 'yarn test' } }]), ...sc }]);
+  main.takeChanges();
+  assert.equal(byId(sub, 'toolu_nyt').state, 'stopped', 'its subagent is over');
+  const t = new Transcript({ home: HOME });
+  t.pushAll([typed('p-u1', 'Go', ago(50)), replied('p-a1', ago(49), [{ type: 'tool_use', id: 'toolu_pyt', name: 'Bash', input: { command: 'yarn test' } }])]);
+  assert.equal(byId(t, 'toolu_pyt').state, 'running');
+  t.pushAll([replied('p-a2', ago(9), [{ type: 'text', text: 'Where was I?' }])]);
+  assert.equal(byId(t, 'toolu_pyt').state, 'stopped', 'the thread moved past it');
+  t.pushAll([toolResult('p-r1', ago(8), 'toolu_pyt')]);
+  assert.equal(byId(t, 'toolu_pyt').state, 'done', 'a result that comes after all wins');
 });
 
 test('a stale card: a question in a transcript quiet for 12 hours is your turn, not needs you', () => {

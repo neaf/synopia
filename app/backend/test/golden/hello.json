@@ -260,6 +260,7 @@
           "review": true,
           "stopped": false,
           "waiting": false,
+          "noReport": true,
           "start": "2026-11-20T13:00:09.000Z",
           "end": "2026-11-20T13:11:59.000Z",
           "total": 2

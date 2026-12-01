@@ -143,6 +143,11 @@ export class Sessions {
     return [...this.live.values()].map((s) => ({ sid: s.id, pid: s.pid }));
   }
 
+  // The Claude Code whose tree holds a session's background work (leftovers.ts), null with none known.
+  workRoot(sid: string): number | null {
+    return this.get(sid)?.workRoot ?? null;
+  }
+
   // The idle class changed for some (the view moved, memory pressure began or ended): each armed idle end counts again.
   idleChanged(): void {
     for (const s of this.live.values()) s.idleChanged();

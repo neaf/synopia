@@ -793,8 +793,8 @@ function backgroundSetup() {
   const file = path.join(dir, `${BGS}.jsonl`);
   const rec = (r: object) => JSON.stringify({ sessionId: BGS, cwd: path.join(root, 'scratch'), ...r }) + '\n';
   fs.writeFileSync(file, rec({ type: 'user', uuid: 'b-u1', timestamp: '2026-11-24T10:00:00.000Z', message: { role: 'user', content: 'Wait, then look' } })
-    + rec({ type: 'assistant', uuid: 'b-a1', timestamp: '2026-11-24T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_sl', name: 'Bash', input: { command: 'sleep 40; echo done', description: 'Wait' } }] } })
-    + rec({ type: 'assistant', uuid: 'b-a2', timestamp: '2026-11-24T10:00:01.000Z', message: { role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ag', name: 'Agent', input: { description: 'Look around', prompt: 'x' } }] } }));
+    + rec({ type: 'assistant', uuid: 'b-a1', timestamp: '2026-11-24T10:00:01.000Z', message: { id: 'msg_b1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_sl', name: 'Bash', input: { command: 'sleep 40; echo done', description: 'Wait' } }] } })
+    + rec({ type: 'assistant', uuid: 'b-a2', timestamp: '2026-11-24T10:00:01.000Z', message: { id: 'msg_b1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ag', name: 'Agent', input: { description: 'Look around', prompt: 'x' } }] } }));
   const t = setup(root, [info(BGS, { cwd: path.join(root, 'scratch') })]);
   return { ...t, BGS, file, rec };
 }

@@ -27,7 +27,11 @@ export type Output = { text: string; lines: number; cut: boolean; interrupted?: 
 // content); the page loads it from `GET /api/image`. `w` and `h` come from the image's header when cheap.
 export type ImageRef = { ref: string; mediaType: string; w?: number; h?: number };
 export type Item = {
-  id: string; k: 'you' | 'claude' | 'tool' | 'report' | 'ask' | 'title' | 'bang' | 'moved' | 'resumed' | 'aside' | 'sched'; ts: string | null;
+  id: string; k: 'you' | 'claude' | 'tool' | 'report' | 'ask' | 'title' | 'bang' | 'moved' | 'resumed' | 'aside' | 'sched' | 'waitnote'; ts: string | null;
+  // waitnote: a subagent's "is waiting on its own background work" notifications, one quiet line per subagent
+  // (`agent`) at the first one, `n` of them, the latest at `last` (2026-12-01). claude: `folded` names the
+  // waitnote line a text-only reply to a repeat of them folds into; the page doesn't show it.
+  n?: number; last?: string | null; folded?: string;
   // aside: f, f interrupted the turn for your queued messages (R9.8, 2026-11-26): the live line as it was then, a
   // still record. `step`: the main step it named (a tool item's id), none while Claude only wrote or thought.
   // claude: `aside` is the id of the aside whose interrupted reply this text was, so it shows greyed above it.
@@ -56,6 +60,9 @@ export type Background = {
   timeout: unknown; persistent: boolean; start: string | null;
   status: string; summary: string; end: string | null;
   agentId?: string; // started by this subagent (from its own transcript); absent for the main thread's
+  // A subagent's shell or monitor left over after it handed its report back, with no process of it in the
+  // session's tree (status `ended`): the CLI still lists it, so stopTask still goes (2026-12-01, leftovers.ts).
+  leftover?: boolean;
 };
 export type Agent = {
   id: string; type: string; fork: boolean; description: string; toolUseId: string | null;
@@ -63,6 +70,9 @@ export type Agent = {
   // running, but idle: its turn ended with its own shells or monitors still running, and it wakes when they end
   // (docs/Claude Code transcripts.md#a-subagent-waiting-on-its-own-background-work)
   waiting: boolean;
+  // over with no report and no notification: its meta says finished (docs/Claude Code transcripts.md, "A subagent
+  // that ended without a word", 2026-12-01); the panel says "ended without a report"
+  noReport?: boolean;
   start: string | null; end: string | null; total: number;
   parent?: string; // the subagent that started it, from its own file; absent for the main conversation's (2026-11-27)
 };
@@ -345,12 +355,20 @@ class ReadState {
   events = new Map<string, OutEvent[]>(); // task id -> a monitor's events, oldest first (the last MAX_EVENTS)
   taskIds: Map<string, string>; // tool_use id -> the SDK task id (background_tasks_changed lists these)
   reportKind = new Map<string, 'message' | 'result'>(); // agent id -> where its report came from
+  reportAt = new Map<string, string>(); // agent id -> when its own report message landed here
+  // A subagent's file: when its latest SubagentHandback got a result that isn't an error, and when it last
+  // called any tool (docs/Claude Code transcripts.md, "A subagent left with work the CLI still lists").
+  handback: string | null = null;
+  lastUseAt: string | null = null;
+  // A turn a repeat "waiting" notification opened between turns: its text-only replies fold into that line.
+  fold: { line: string; ids: string[] } | null = null;
   bg = new Map<string, Background>();
   changed = new Set<string>();
   changedBg = new Set<string>();
   changedAgents = new Set<string>();
   metaChanged = false;
   interrupted = new Set<string>(); // tool uses whose result the CLI wrote for an interrupt
+  passed = new Set<string>(); // tool uses with no result that a later assistant message of this thread followed
   denials = new Map<string, Denial>(); // tool uses a permission check denied (claude-jsonl.ts Denial)
   lastErrors: string[] = []; // the error results of the record just read, if it held results
   // Title items (R5.x): the shown title's sources as read so far, in record and time order (a
@@ -390,6 +408,11 @@ export class Transcript {
   // that left it before any notification said how they ended (a note wins).
   private live = new Set<string>();
   private gone = new Map<string, Note>();
+  // Subagents whose leftover shells and monitors have no process in the session's tree (leftovers.ts), and
+  // when that was found: they read as done while leftoverOf still holds (2026-12-01).
+  private leftover = new Map<string, string>();
+  // A subagent's conversation that is over by its main conversation's rule (setOver): a step with no result stopped.
+  private over = false;
   private answerOf: (toolUseId: string) => string | undefined;
   private planOf: (toolUseId: string) => string | undefined;
   private titlesOf: () => WrittenTitle[] | undefined;
@@ -418,6 +441,8 @@ export class Transcript {
   get firstTs(): string | null { return this.r.firstTs; }
   get lastTs(): string | null { return this.r.lastTs; }
   get apiError(): { text: string; status: number | null; credential: boolean } | null { return this.r.apiError; }
+  get handback(): string | null { return this.r.handback; }
+  get lastUseAt(): string | null { return this.r.lastUseAt; }
 
   get title(): string | null {
     return this.r.customTitle || this.r.aiTitle;
@@ -447,9 +472,23 @@ export class Transcript {
     this.r.metaChanged = true;
   }
 
+  // This subagent's conversation is over (its main conversation says so), or runs again: its steps with no
+  // result read stopped while it is over.
+  setOver(over: boolean): void {
+    if (this.over === over) return;
+    this.over = over;
+    for (const [tid, it] of this.r.byId) if (it.k === 'tool' && !this.r.results.has(tid)) this.refreshTool(tid);
+  }
+
   takeChanges(): Changes {
     const r = this.r;
     this.placeWritten(Infinity); // the writer's newest titles come after every record read so far
+    // Each subagent over or not by this conversation's rule: its own open steps, and its Agent step here.
+    for (const [aid, a] of this.agentMeta) {
+      const over = !this.agentRunning(aid), tid = a.meta?.toolUseId;
+      a.sub?.setOver(over);
+      if (over && tid && r.byId.get(tid)?.state === 'running') this.refreshTool(tid);
+    }
     // Subagents' shells and monitors: their own changes, and all of a changed subagent's (they end with it).
     const bg = new Set(r.changedBg);
     for (const [aid, a] of this.agentMeta) {
@@ -540,10 +579,13 @@ export class Transcript {
         return;
       case 'queued':
         if (foreign) return;
-        if (!r.turnOpen) this.opened(ts); // taken in after the turn ended: it begins the next one
-        r.turnOpen = true; // written when a turn takes it in
-        r.afterMarker = false;
-        if (rec.user) this.user(rec.user, rec.uuid || `attachment@${r.seq}`, true);
+        {
+          const idle = !r.turnOpen;
+          if (idle) this.opened(ts); // taken in after the turn ended: it begins the next one
+          r.turnOpen = true; // written when a turn takes it in
+          r.afterMarker = false;
+          if (rec.user) this.user(rec.user, rec.uuid || `attachment@${r.seq}`, true, idle);
+        }
         return;
       case 'user':
         if (!foreign) this.user(rec, rec.uuid || `user@${r.seq}`);
@@ -593,6 +635,7 @@ export class Transcript {
     const r = this.r;
     r.turnOpen = false;
     r.afterMarker = false;
+    r.fold = null;
     const you = r.lastYou;
     if (at === null || this.sidechain || !you || you.workedMs !== undefined || you.interrupted) return;
     const from = msOf(r.turnFrom ?? you.ts), to = msOf(at);
@@ -608,9 +651,11 @@ export class Transcript {
     this.r.replied = false;
   }
 
-  private user(u: UserRecord, uuid: string, queued = false): void {
+  // `idle`: a queued record that a turn took in after the one before had ended (it begins the next one).
+  private user(u: UserRecord, uuid: string, queued = false, idle = false): void {
     const r = this.r;
     const kind = u.body.kind; // the CLI's caveat (meta) and a command's output (system) keep a held rename line
+    if (kind !== 'notification') r.fold = null; // anything else said in a folded turn shows
     if (r.heldTitle && kind !== 'meta' && kind !== 'system' && kind !== 'command') this.releaseTitle();
     const tu = u.toolUse;
     if (tu && tu.toolUseId) {
@@ -645,6 +690,7 @@ export class Transcript {
       for (const res of u.results) {
         const tid = res.toolUseId;
         r.results.set(tid, res.isError);
+        if (!res.isError && u.ts && r.byId.get(tid)?.name === 'SubagentHandback') r.handback = u.ts; // its report went back
         if (res.outputFile) r.outFiles.set(tid, res.outputFile);
         // A shell or monitor started in the background runs from its result, not its tool use: a permission card
         // or check can hold the tool use first (docs/Claude Code transcripts.md#quirk-a-background-shell-starts-at-its-result).
@@ -741,14 +787,23 @@ export class Transcript {
       this.opened(u.ts);
       return;
     }
-    for (const n of u.notes) this.note(n, u.ts);
+    const turnIdle = queued ? idle : !r.turnOpen;
+    for (const n of u.notes) {
+      const line = this.note(n, u.ts);
+      // a repeat of a subagent's "waiting" that opens a turn: Claude's text-only reply to it folds into the line
+      if (line && body.kind === 'notification' && turnIdle) r.fold = { line, ids: [] };
+    }
     if (body.kind === 'notification' || body.kind === 'system') return;
     if (body.kind === 'report') {
       // A message from one of this session's own subagents is its report: one per subagent, in
       // place of the <result> one. Messages from other sessions stay one item each.
       const agent = body.agent;
       const own = Boolean(agent && this.toolOfAgent(agent));
-      if (own && agent) r.reportKind.set(agent, 'message');
+      if (own && agent) {
+        r.reportKind.set(agent, 'message');
+        if (u.ts) r.reportAt.set(agent, u.ts);
+        r.changedAgents.add(agent);
+      }
       this.put({ id: own ? `report:${agent}` : uuid, k: 'report', ts: u.ts, agent, text: clip(body.text.trim(), 3000) });
       return;
     }
@@ -794,8 +849,9 @@ export class Transcript {
     if (!queued) this.opened(u.ts);
   }
 
-  // One task notification: the task it ends, and a subagent's last message as its report.
-  private note(n: TaskNote, ts: string | null): void {
+  // One task notification: the task it ends, and a subagent's last message as its report. A subagent's
+  // "waiting" shows as one quiet line per subagent with a count; returns that line's id for a repeat of it.
+  private note(n: TaskNote, ts: string | null): string | null {
     const r = this.r;
     // A subagent woken again after its first end notifies by task id only, or with the tool use id of
     // what woke it (a SendMessage): its own Agent tool use wins.
@@ -807,7 +863,7 @@ export class Transcript {
       r.events.set(n.taskId, list);
     }
     if (tid && n.outputFile) r.outFiles.set(tid, n.outputFile);
-    if (!tid) return; // a monitor's event: it keeps running
+    if (!tid) return null; // a monitor's event: it keeps running
     if (n.taskId) this.setTask(tid, n.taskId);
     const end: Note = { status: n.status ?? 'completed', summary: n.summary ?? '', end: ts, ...(n.waiting ? { waiting: true } : {}) };
     r.notes.set(tid, end);
@@ -820,6 +876,10 @@ export class Transcript {
       this.put({ id: `report:${n.taskId}`, k: 'report', ts, agent: n.taskId, text: clip(n.result.trim(), 3000) });
     }
     this.refreshTool(tid);
+    if (!n.waiting || !n.taskId || !tool || !(tool.name === 'Agent' || tool.name === 'Task')) return null;
+    const id = `waitnote:${n.taskId}`, was = r.byId.get(id);
+    this.put({ id, k: 'waitnote', ts: was?.ts ?? ts, agent: n.taskId, text: clip((n.summary ?? '').trim(), 300), n: (was?.n ?? 0) + 1, last: ts });
+    return was ? id : null;
   }
 
   private assistant(a: AssistantRecord, uuid: string): void {
@@ -833,19 +893,44 @@ export class Transcript {
     r.replied = true;
     // One block per record: the latest message's tool uses span all records of its id.
     const key = a.messageId || `record:${uuid}`;
-    if (r.message.key !== key) r.message = { key, uses: [] };
+    if (r.message.key !== key) {
+      // the thread moved on: a tool use of the message before with no result never gets one now
+      const before = r.message.uses.filter((u) => !r.results.has(u.id));
+      r.message = { key, uses: [] };
+      for (const u of before) {
+        r.passed.add(u.id);
+        this.refreshTool(u.id);
+      }
+    }
     for (const b of a.blocks) {
       if (b.type === 'text') {
         if (!b.text.trim()) continue;
-        const id = `${uuid}:${b.index}`, aside = r.asideOf.get(key);
-        this.put({ id, k: 'claude', ts, text: clip(b.text), ...(aside ? { aside } : {}) });
+        const id = `${uuid}:${b.index}`, aside = r.asideOf.get(key), fold = r.fold;
+        this.put({ id, k: 'claude', ts, text: clip(b.text), ...(aside ? { aside } : {}), ...(fold ? { folded: fold.line } : {}) });
+        if (fold && !fold.ids.includes(id)) fold.ids.push(id);
         if (a.messageId) r.textsOf.set(key, [...(r.textsOf.get(key) ?? []).filter((x) => x !== id), id]);
         continue;
       }
       if (b.type !== 'tool_use') continue;
+      this.unfold(); // the turn did something: what it said shows
+      r.lastUseAt = ts ?? r.lastUseAt;
       const tid = b.id || `${uuid}:${b.index}`;
       r.message.uses.push({ id: tid, ts, name: b.name });
       this.toolUse(b, tid, ts);
+    }
+  }
+
+  // A folded turn used a tool: its replies show after all, and the rest of it is not folded.
+  private unfold(): void {
+    const fold = this.r.fold;
+    if (!fold) return;
+    this.r.fold = null;
+    for (const id of fold.ids) {
+      const it = this.r.byId.get(id);
+      if (it?.folded) {
+        delete it.folded;
+        this.r.changed.add(id);
+      }
     }
   }
 
@@ -1088,7 +1173,8 @@ export class Transcript {
       const answer = res !== undefined ? this.answerOf(tid) : undefined;
       const denial = res ? r.denials.get(tid) : undefined;
       if ((it.name === 'Agent' || it.name === 'Task') && res === false) {
-        state = (note && !note.waiting) || !r.bgTool.get(tid) || this.endedBefore(it.ts) ? 'done' : 'running';
+        const aid = this.agentOfTool(tid); // over by its own rule too (a finished meta with no word, left over)
+        state = (note && !note.waiting) || !r.bgTool.get(tid) || this.endedBefore(it.ts) || (aid !== null && !this.agentRunning(aid)) ? 'done' : 'running';
       } else if (res !== undefined) {
         // You denied it, or sent the plan back: your answer above says so, it didn't fail. Auto mode
         // blocked it, or you turned it down at a terminal: denied too, before the marker that follows.
@@ -1096,6 +1182,9 @@ export class Transcript {
       }
       // A plan with no answer stays running: the page shows it as "Not answered".
       else if (it.name !== 'ExitPlanMode' && this.endedBefore(it.ts)) state = this.endedFailed ? 'failed' : 'stopped';
+      // No result, and the thread moved past it (a later assistant message), or a subagent that is over: stopped
+      // (2026-12-01, docs/Claude Code transcripts.md "A step with no result").
+      else if (it.name !== 'ExitPlanMode' && (r.passed.has(tid) || this.over)) state = 'stopped';
       else state = 'running';
       const patch = r.patches.get(tid);
       const bash = r.bashPatches.get(tid);
@@ -1252,6 +1341,14 @@ export class Transcript {
     const tid = this.agentMeta.get(aid)?.meta?.toolUseId ?? '';
     // Started in a run of the subagent that ended before it was resumed: it ended with that run.
     const before = this.endedRunOf(aid, b);
+    // Left over after its subagent handed its report back, with no process of it (leftovers.ts): ended, and
+    // still stoppable, since the CLI's bookkeeping closes only at its stop.
+    // Its end is unknown: the report's time stands in (its subagent needed it no longer), the time found once later.
+    const left = this.leftover.get(aid), lo = left ? this.leftoverOf(aid) : null;
+    if (!before && left && lo) {
+      const end = (msOf(b.start) ?? 0) <= (msOf(lo.since) ?? 0) ? lo.since : left;
+      return Object.assign(b, { status: 'ended', summary: 'Left over: no process of it runs', end, leftover: true });
+    }
     if (!before && this.agentRunning(aid)) return b;
     const fin = before ?? this.noteOf(tid);
     const finished = Boolean(fin && !fin.waiting && fin.status === 'completed' && this.r.bgTool.get(tid) && (before || !this.endedAgent(aid)));
@@ -1299,12 +1396,11 @@ export class Transcript {
   }
 
   // Its turn ended with its own background work running: its latest notification says it waits and it
-  // hasn't woken since, or (that notification not here yet) a background subagent's meta says finished.
+  // hasn't woken since. (Until 2026-12-01 a finished meta with no notification yet counted too; such a
+  // subagent is now over, agentRunning.)
   private idleWaiting(aid: string): boolean {
-    const a = this.agentMeta.get(aid);
-    const tid = a?.meta?.toolUseId ?? '', note = this.noteOf(tid);
-    if (note) return Boolean(note.waiting) && !this.wokeAfter(aid, note.end);
-    return Boolean(a?.meta?.finished && tid && this.r.bgTool.get(tid)) && this.ownRunning(aid);
+    const note = this.noteOf(this.agentMeta.get(aid)?.meta?.toolUseId ?? '');
+    return Boolean(note?.waiting) && !this.wokeAfter(aid, note?.end ?? null);
   }
 
   // This (subagent's) conversation's background ids that changed since last asked.
@@ -1376,21 +1472,76 @@ export class Transcript {
   // A subagent waiting on its own background work runs too (the CLI marks it `finished` and notifies
   // "waiting"): while that work runs, or once it woke after the notification, until a later one ends it.
   // Resumed after an end (resumedAt), it runs again until its next notification or the process's end.
+  // Done once it handed its report back and its leftover work has no process (leftoverOf, setLeftover).
   agentRunning(id: string): boolean {
     const a = this.agentMeta.get(id);
     if (!a) return false;
-    const back = this.resumedAt(id);
-    if (back) return !this.endedBefore(back);
+    if (this.leftover.has(id) && this.leftoverOf(id)) return false;
     const tid = a.meta?.toolUseId ?? '';
     const note = this.noteOf(tid);
+    // Its meta says finished and no notification of it ever came: over, whatever its last record, its process
+    // alive or not (2026-12-01, docs/Claude Code transcripts.md "A subagent that ended without a word"). A resume
+    // and "waiting" both follow a notification.
+    if (a.meta?.finished && !note) return false;
+    const back = this.resumedAt(id);
+    if (back) return !this.endedBefore(back);
     if (note && !note.waiting) return false;
     if (this.endedAgent(id)) return false;
     if (note) return this.ownRunning(id) || this.wokeAfter(id, note.end);
-    if (a.meta?.finished) return this.idleWaiting(id);
     if (!tid) return true;
     const res = this.r.results.get(tid);
     if (res === undefined) return true;
     return !res && Boolean(this.r.bgTool.get(tid));
+  }
+
+  // When the subagent handed its report back (its SubagentHandback's result that isn't an error, else its
+  // report message here), if it called no tool and wasn't resumed since; else null.
+  private handedBack(aid: string): string | null {
+    const sub = this.agentMeta.get(aid)?.sub;
+    const at = sub?.handback ?? this.r.reportAt.get(aid) ?? null, ms = msOf(at);
+    if (ms === null) return null;
+    const use = msOf(sub?.lastUseAt), resumed = msOf(this.r.resumes.get(aid));
+    if ((use !== null && use > ms) || (resumed !== null && resumed > ms)) return null;
+    return at;
+  }
+
+  // A subagent left with work the CLI still lists (docs/Claude Code transcripts.md, "A subagent left with work
+  // the CLI still lists", 2026-12-01): it handed its report back, its latest notification says "waiting", and
+  // shells or monitors of its own have no end. Its report time and those tasks; null otherwise.
+  leftoverOf(aid: string): { since: string; tasks: Background[] } | null {
+    const a = this.agentMeta.get(aid);
+    if (!a?.sub || !this.noteOf(a.meta?.toolUseId ?? '')?.waiting) return null;
+    const since = this.handedBack(aid);
+    if (!since) return null;
+    const tasks = a.sub.background().filter((b) => b.status === 'running' && !this.noteOf(b.toolUseId) && !this.endedRunOf(aid, b));
+    return tasks.length ? { since, tasks } : null;
+  }
+
+  // Every subagent left so (leftovers.ts reads them): with `quiet`, when anything of it last happened (its
+  // report, or a monitor event of its tasks in either file), for the fallback when no process can be matched.
+  leftovers(): { agent: string; since: string; quiet: string; tasks: Background[] }[] {
+    const out: { agent: string; since: string; quiet: string; tasks: Background[] }[] = [];
+    for (const aid of [...this.agentMeta.keys()].sort()) {
+      const l = this.leftoverOf(aid);
+      if (!l) continue;
+      let quiet = l.since;
+      for (const b of l.tasks) {
+        const ev = b.taskId ? this.outputOf(b.toolUseId)?.events.at(-1)?.ts : null;
+        if (ev && (msOf(ev) ?? 0) > (msOf(quiet) ?? 0)) quiet = ev;
+      }
+      out.push({ agent: aid, since: l.since, quiet, tasks: l.tasks });
+    }
+    return out;
+  }
+
+  // leftovers.ts found no process for any of a leftover subagent's tasks (`at`, ISO), or one again (null).
+  // True when that changed what shows.
+  setLeftover(aid: string, at: string | null): boolean {
+    if ((at !== null) === this.leftover.has(aid)) return false;
+    if (at === null) this.leftover.delete(aid);
+    else this.leftover.set(aid, at);
+    this.r.changedAgents.add(aid);
+    return true;
   }
 
   // A subagent that had not finished when the session's process ended (it started before then).
@@ -1403,7 +1554,7 @@ export class Transcript {
     const tid = a.meta?.toolUseId ?? '';
     const note = r.notes.get(tid);
     if (note && !note.waiting) return false;
-    if (a.meta?.finished && !note && !this.idleWaiting(id)) return false;
+    if (a.meta?.finished && !note) return false;
     if (tid && r.results.get(tid) !== undefined && !(r.results.get(tid) === false && r.bgTool.get(tid))) return false; // its result came: finished
     return this.endedBefore((tid && r.byId.get(tid)?.ts) || a.sub?.firstTs);
   }
@@ -1424,6 +1575,8 @@ export class Transcript {
       // the meta's stop flag, like `finished`, may outlive a resume: the run's own notification says then
       stopped: !running && ((meta?.stoppedByUser === true && !this.r.resumes.has(id)) || status === 'stopped' || status === 'killed' || (!status && this.endedAgent(id))),
       waiting: running && this.idleWaiting(id),
+      // a background subagent over with no report and no word of its end (its meta says finished, 2026-12-01)
+      ...(!running && meta?.finished && !note && meta.toolUseId && this.r.bgTool.get(meta.toolUseId) && !this.r.reportKind.has(id) && !this.endedAgent(id) ? { noReport: true } : {}),
       start: a.sub?.firstTs ?? null, end: a.sub?.lastTs ?? null, total: a.sub?.total ?? 0,
       ...this.parentOf(id, meta?.toolUseId ?? ''),
     };

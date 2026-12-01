@@ -19,6 +19,7 @@ import { realSdk, mcpProbe, awsAuthRefreshOf, bundledCli } from './sdk.ts';
 import { Creds, gitRoot, guessCommand } from './creds.ts';
 import { Terms } from './terms.ts';
 import { Detached, MARK as DETACHED_MARK } from './detached.ts';
+import { Leftovers } from './leftovers.ts';
 import { Resources, hostOf } from './resources.ts';
 import { shellPty } from './pty.ts';
 import { reaper } from './reap.ts';
@@ -219,6 +220,13 @@ const detached = new Detached({
   terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined,
   changed: (sid) => publisher.changed(sid), isClaude: (command) => !!cli && command.includes(cli), self: process.pid,
 });
+// A subagent that handed its report back with work the CLI still lists but no process runs (leftovers.ts): done.
+// Under the script no Claude Code runs, so no `ps`: the fallback decides, at a check's pace.
+const leftovers = new Leftovers({
+  ids: () => transcripts.ids(), leftovers: (sid) => transcripts.get(sid)?.leftovers() ?? [],
+  set: (sid, agent, at) => transcripts.setLeftover(sid, agent, at), root: (sid) => sessions.workRoot(sid), log,
+  ...(scripted ? { list: async () => null, everyMs: 1000 } : {}),
+});
 // What the sessions cost the Mac (resources.ts): each one's memory, memory pressure, background priority for
 // those not in view. Their processes: each Claude Code's tree and its live detached jobs'.
 const resources = new Resources({
@@ -306,6 +314,7 @@ await daemon.ready({
     creds.stop();
     terminals.stop();
     detached.stop();
+    leftovers.stop();
     resources.stop();
     sessions.stop();
     publisher.stop();
@@ -317,6 +326,7 @@ await daemon.ready({
 terminals.start();
 sessions.start();
 detached.start();
+leftovers.start();
 resources.start();
 assessor?.start(); // your CLAUDE.md, once per daemon
 scripted?.attach(sessions); // the scripted sessions' processes start

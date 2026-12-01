@@ -815,6 +815,12 @@ export class Session {
     return this.proc?.cliPid ?? null;
   }
 
+  // The Claude Code whose tree holds the session's background work: Synopia's, else the terminal's that holds
+  // it (leftovers.ts reads that tree, and never signals it).
+  get workRoot(): number | null {
+    return this.pid ?? this.terminal?.pid ?? null;
+  }
+
   // ---------- controls ----------
 
   // Esc, Esc in the main view: stops the foreground turn; background work and your `!` command keep
@@ -890,10 +896,11 @@ export class Session {
   }
 
   // Esc, Esc in the shell view of Claude's background shell or monitor (R9.4, FR-BG-06, 2026-11-26): stopTask
-  // with its task id. The task_notification that follows ends it in the panel and the transcript row.
+  // with its task id. The task_notification that follows ends it in the panel and the transcript row. A leftover
+  // one (no process, the CLI still lists it, 2026-12-01) takes it too: the stop closes the CLI's bookkeeping.
   async stopTask(toolUseId: string): Promise<SendResult> {
     const proc = this.proc, b = this.d.transcripts.get(this.id)?.getBackground(toolUseId);
-    if (!b || b.status !== 'running') return { ok: false, error: 'That shell or monitor isn\'t running.' };
+    if (!b || (b.status !== 'running' && !b.leftover)) return { ok: false, error: 'That shell or monitor isn\'t running.' };
     if (!proc || proc.done || !b.taskId) return { ok: false, error: 'Synopia can\'t stop it: no process of Synopia\'s runs this session.' };
     try {
       await proc.stopTask(b.taskId);

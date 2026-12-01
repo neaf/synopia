@@ -69,10 +69,9 @@
       "name": "Agent",
       "verb": "Subagent",
       "obj": "For review: Draft the demo release notes",
-      "state": "running",
+      "state": "done",
       "toolUseId": "toolu_ag4",
       "input": "description: For review: Draft the demo release notes\nprompt: made-up\nrun_in_background: true",
-      "bg": true,
       "out": {
         "text": "Async agent launched successfully.",
         "lines": 1,

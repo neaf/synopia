@@ -35,13 +35,13 @@ const stopped = (r: Row) => r.stat.startsWith('T');
 const zombie = (r: Row) => r.stat.startsWith('Z');
 
 // `root` and everything below it in a listing, the root first; [] when the root isn't in it. Without
-// `withRoot`, its descendants only.
-export function treeOf(rows: Row[], root: number, withRoot = true): Member[] {
+// `withRoot`, its descendants only. Any listing with pid and parent (leftovers.ts walks one with commands).
+export function treeOf<R extends { pid: number; ppid: number } = Row>(rows: R[], root: number, withRoot = true): (R & { depth: number })[] {
   const top = rows.find((r) => r.pid === root);
   if (!top) return [];
-  const kids = new Map<number, Row[]>();
+  const kids = new Map<number, R[]>();
   for (const r of rows) if (r.pid !== r.ppid) kids.set(r.ppid, [...(kids.get(r.ppid) ?? []), r]);
-  const out: Member[] = [{ ...top, depth: 0 }];
+  const out: (R & { depth: number })[] = [{ ...top, depth: 0 }];
   const seen = new Set([root]);
   for (let i = 0; i < out.length; i++) {
     for (const c of kids.get(out[i].pid) ?? []) {

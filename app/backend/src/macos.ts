@@ -125,6 +125,26 @@ export async function procsWithEnv(name: string, o: ListOptions = {}): Promise<P
   return out;
 }
 
+// A process of this user with its arguments as `ps` shows them (a byte it can't print as `\ooo`, unvis).
+export type CmdRow = { pid: number; ppid: number; start: string; command: string };
+
+// Every process of this user with its parent, start and arguments: one `ps -wwx -U <uid> -o pid=,ppid=,lstart=,command=`
+// (leftovers.ts matches a background task to its process by these). null when it failed (unknown).
+export async function procCommands(o: ListOptions = {}): Promise<CmdRow[] | null> {
+  const uid = String(o.uid ?? process.getuid?.() ?? 0);
+  const out = await listing(o.bin ?? PS, ['-wwx', '-U', uid, '-o', 'pid=,ppid=,lstart=,command='], o.timeoutMs ?? PS_TIMEOUT_MS);
+  return out === null ? null : parseCommands(out);
+}
+
+export function parseCommands(out: string): CmdRow[] {
+  const rows: CmdRow[] = [];
+  for (const l of out.split('\n')) {
+    const m = PROC_LINE.exec(l);
+    if (m) rows.push({ pid: Number(m[1]), ppid: Number(m[2]), start: m[3], command: m[4] });
+  }
+  return rows;
+}
+
 // ---------- process trees (reap.ts, 2026-11-30) ----------
 
 // A process of this user as the tree listing gives it: `stat` is `ps -o stat=` (its first letter the state:

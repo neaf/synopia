@@ -18,6 +18,9 @@ const wj = (o) => JSON.stringify(o) + '\n', wat = (n) => new Date(Date.UTC(2026,
 const wnote = (n, summary, result) => wj({ type: 'user', uuid: `wt-n${n}`, timestamp: wat(n), origin: { kind: 'task-notification' }, message: { role: 'user', content:
   `<task-notification>\n<task-id>${WA}</task-id>\n<tool-use-id>toolu_dag</tool-use-id>\n<status>completed</status>\n<summary>Agent "Run the page bench" ${summary}</summary>\n<note>made up</note>\n<result>${result}</result>\n</task-notification>` } });
 const wsc = (o) => wj({ ...o, isSidechain: true, agentId: WA });
+// a subagent left with work the CLI still lists, and one that ended without a word (2026-12-01, made up)
+const LO = '99999999-0000-4000-8000-000000000009', LA = 'eeee0001', NA = 'eeee0002';
+const lat = (n) => new Date(Date.UTC(2026, 10, 21, 9, 0, 0) + n * 60_000).toISOString();
 if (process.argv[2] === 'make') {
   const [claude, tasks] = process.argv.slice(3);
   fs.mkdirSync(tasks, { recursive: true });
@@ -61,6 +64,44 @@ if (process.argv[2] === 'make') {
     + wsc({ type: 'user', uuid: 'wt-s2', timestamp: wat(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_dsh', content: `Command running in background with ID: bwait1. Output is being written to: ${path.join(tasks, 'bwait1.output')}. You will be notified when it completes.` }] } })
     + wsc({ type: 'assistant', uuid: 'wt-s3', timestamp: wat(4), message: { id: 'msg_wt-s3', role: 'assistant', content: [{ type: 'text', text: 'The bench is running.' }] } }));
   fs.writeFileSync(path.join(wsub, `agent-${WA}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Run the page bench', toolUseId: 'toolu_dag', spawnDepth: 1, requestShape: 'background', finished: true }));
+  // 2026-12-01 (docs/Claude Code transcripts.md, made up): a subagent that handed its report back with a shell and a
+  // monitor the CLI still lists, woken three times to say so; and one whose meta says finished with no word of its end,
+  // its file ending on a step with no result and a later text
+  const lsub = path.join(dir, LO, 'subagents');
+  fs.mkdirSync(lsub, { recursive: true });
+  elsewhere(claude, 7109, LO, '/tmp/fixture'); // its process lives
+  const lnote = (n, aid, desc) => wj({ type: 'user', uuid: `lo-n${n}`, timestamp: lat(n), origin: { kind: 'task-notification' }, message: { role: 'user', content:
+    `<task-notification>\n<task-id>${aid}</task-id>\n<status>completed</status>\n<summary>Agent "${desc}" is waiting on its own background work</summary>\n<note>made up</note>\n<result>Nothing left to do here.</result>\n</task-notification>` } });
+  const hooks = (n) => wj({ type: 'system', subtype: 'stop_hook_summary', uuid: `lo-h${n}`, timestamp: lat(n), hookCount: 0, hookInfos: [], hookErrors: [], preventedContinuation: false, stopReason: '', hasOutput: false });
+  let lo = wj({ type: 'user', uuid: 'lo-u1', timestamp: lat(0), message: { role: 'user', content: 'Check the cache, and find the flaky test.' } });
+  [['toolu_lag', LA, 'Warm the cache'], ['toolu_nag', NA, 'Find the flaky test']].forEach(([tid, aid, d]) => {
+    lo += wj({ type: 'assistant', uuid: `lo-a-${aid}`, timestamp: lat(1), message: { id: 'msg_lo-a1', role: 'assistant', content: [{ type: 'tool_use', id: tid, name: 'Agent', input: { description: d, subagent_type: 'general-purpose', prompt: 'made-up', run_in_background: true } }] } });
+  });
+  [['toolu_lag', LA], ['toolu_nag', NA]].forEach(([tid, aid]) => {
+    lo += wj({ type: 'user', uuid: `lo-r-${aid}`, timestamp: lat(1), toolUseResult: { isAsync: true, status: 'async_launched', agentId: aid, description: 'd', prompt: 'made-up', outputFile: '/tmp/o' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tid, content: 'Async agent launched successfully.' }] } });
+  });
+  lo += wj({ type: 'assistant', uuid: 'lo-a2', timestamp: lat(2), message: { id: 'msg_lo-a2', role: 'assistant', content: [{ type: 'text', text: 'Both run in the background.' }] } }) + hooks(2);
+  lo += wj({ type: 'user', uuid: 'lo-rep', timestamp: lat(6), isMeta: true, message: { role: 'user', content: `Another Claude session sent a message.\n<agent-message from="${LA}">\nThe report follows:\n  The cache is warm.\n</agent-message>` } });
+  for (const n of [7, 20, 40]) lo += lnote(n, LA, 'Warm the cache') + wj({ type: 'assistant', uuid: `lo-w${n}`, timestamp: lat(n + 1), message: { id: `msg_lo-w${n}`, role: 'assistant', content: [{ type: 'text', text: 'Still nothing to do.' }] } }) + hooks(n + 1);
+  fs.writeFileSync(path.join(dir, `${LO}.jsonl`), lo);
+  const lsc = (aid, o) => wj({ ...o, isSidechain: true, agentId: aid });
+  fs.writeFileSync(path.join(lsub, `agent-${LA}.jsonl`), lsc(LA, { type: 'user', uuid: 'la-0', timestamp: lat(1), message: { role: 'user', content: 'Warm the cache.' } })
+    + lsc(LA, { type: 'assistant', uuid: 'la-1', timestamp: lat(3), message: { id: 'msg_la-1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_lsh', name: 'Bash', input: { command: 'sleep 1200', description: 'Wait for the cache', run_in_background: true } }] } })
+    + lsc(LA, { type: 'user', uuid: 'la-2', timestamp: lat(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_lsh', content: `Command running in background with ID: blo1. Output is being written to: ${path.join(tasks, 'blo1.output')}.` }] } })
+    + lsc(LA, { type: 'assistant', uuid: 'la-3', timestamp: lat(4), message: { id: 'msg_la-3', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_lmon', name: 'Monitor', input: { command: 'tail -f cache.log', description: 'Cache log', timeout_ms: 1800000 } }] } })
+    + lsc(LA, { type: 'user', uuid: 'la-4', timestamp: lat(4), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_lmon', content: 'Monitor started (task mlo1, expires in 30m).' }] } })
+    + lsc(LA, { type: 'assistant', uuid: 'la-5', timestamp: lat(5), message: { id: 'msg_la-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_lhb', name: 'SubagentHandback', input: { message: 'The cache is warm.' } }] } })
+    + lsc(LA, { type: 'user', uuid: 'la-6', timestamp: lat(6), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_lhb', content: 'Report delivered.' }] } }));
+  fs.writeFileSync(path.join(lsub, `agent-${LA}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Warm the cache', toolUseId: 'toolu_lag', spawnDepth: 1, requestShape: 'background', finished: true }));
+  fs.writeFileSync(path.join(tasks, 'blo1.output'), '');
+  fs.writeFileSync(path.join(lsub, `agent-${NA}.jsonl`), lsc(NA, { type: 'user', uuid: 'na-0', timestamp: lat(1), message: { role: 'user', content: 'Find the flaky test.' } })
+    + lsc(NA, { type: 'assistant', uuid: 'na-1', timestamp: lat(3), message: { id: 'msg_na-1', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_ngr', name: 'Grep', input: { pattern: 'retry' } }] } })
+    + lsc(NA, { type: 'user', uuid: 'na-2', timestamp: lat(3), message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'toolu_ngr', content: 'No matches.' }] } })
+    + lsc(NA, { type: 'attachment', uuid: 'na-3', timestamp: lat(3), attachment: { type: 'hook_cancelled' } })
+    + lsc(NA, { type: 'attachment', uuid: 'na-4', timestamp: lat(3), attachment: { type: 'total_tokens_reminder' } })
+    + lsc(NA, { type: 'assistant', uuid: 'na-5', timestamp: lat(4), message: { id: 'msg_na-5', role: 'assistant', content: [{ type: 'tool_use', id: 'toolu_nyt', name: 'Bash', input: { command: 'yarn test', description: 'Run the tests' } }] } })
+    + lsc(NA, { type: 'assistant', uuid: 'na-6', timestamp: lat(44), message: { id: 'msg_na-6', role: 'assistant', content: [{ type: 'text', text: 'The run went quiet.' }] } }));
+  fs.writeFileSync(path.join(lsub, `agent-${NA}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: 'Find the flaky test', toolUseId: 'toolu_nag', spawnDepth: 1, requestShape: 'background', finished: true }));
   agents.forEach(([id, tid, d], i) => {
     fs.writeFileSync(path.join(sub, `agent-${id}.jsonl`), j({ type: 'user', uuid: `${id}-u1`, timestamp: at(1), isSidechain: true, agentId: id, message: { role: 'user', content: `${d}.` } })
       + j({ type: 'assistant', uuid: `${id}-a1`, timestamp: at(3 + i), isSidechain: true, agentId: id, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }));
@@ -370,6 +411,31 @@ fs.appendFileSync(path.join(wdir, `${WT}.jsonl`), wnote(32, 'finished', 'All 40 
 check('after its report the subagent moves to Past', await c.until(`!!document.querySelector('.rail .pr[data-agent="${WA}"]') && !document.querySelector('.rail .now .card[data-agent="${WA}"]')`, 12000));
 w = await waitView();
 check("its shell is in Past as done, not stopped, and Main conversation runs nothing", /class="chk"/.test(w.pastShell) && !/var\(--ink-3\)"\/><\/svg>/.test(w.pastShell) && w.main === 'Nothing running in the background' && w.word === 'Your turn', JSON.stringify(w));
+
+// ---------- 2026-12-01: a subagent left with work the CLI still lists, and one that ended without a word: done ----------
+// Under the script no `ps` runs, so the leftover's tasks end by the fallback: its report went back long ago, nothing since.
+await ev(`document.querySelector('#groups .row[data-id^="99999999"]').click()`);
+await c.until(`(__synopia.current() || '').startsWith('99999999') && ${settled} && !!document.querySelector('.rail .pr[data-agent="${LA}"]')`, 8000);
+const doneView = () => ev(`(() => { const row = document.querySelector('#groups .row[data-id^="99999999"]'), pr = (q) => document.querySelector('.rail .pr' + q)?.textContent || '';
+  return JSON.stringify({ nowLA: !!document.querySelector('.rail .now [data-agent="${LA}"]'), nowNA: !!document.querySelector('.rail .now [data-agent="${NA}"]'),
+    pastLA: pr('[data-agent="${LA}"]'), pastNA: pr('[data-agent="${NA}"]'), pastSh: pr('[data-bg="toolu_lsh"]'), pastMon: pr('[data-bg="toolu_lmon"]'),
+    main: document.querySelector('.main-row .m')?.textContent, side: row?.querySelector('.r-state')?.textContent || '', subs: row ? row.querySelectorAll('.r-agent').length : -1,
+    waitnotes: [...document.querySelectorAll('#log .waitnote')].map((e) => e.textContent), replies: (document.getElementById('log').textContent.match(/Still nothing to do\\./g) || []).length,
+    live: !!document.querySelector('#log .liveln') }); })()`).then(JSON.parse);
+const d = await doneView();
+check('a subagent that handed its report back, with only leftover work the CLI lists, is done: in Past, not running, in the panel and the sidebar',
+  !d.nowLA && /Warm the cache/.test(d.pastLA) && d.main === 'Nothing running in the background' && !/running|Working|Thinking/i.test(d.side) && d.subs === 0, JSON.stringify(d));
+check('its leftover shell and monitor read ended, left over, in Past', /Wait for the cache left over in Warm the cache/.test(d.pastSh) && /Cache log left over in Warm the cache/.test(d.pastMon), JSON.stringify(d));
+check('its repeated "waiting" notifications are one quiet line with a count, the replies to the repeats folded',
+  d.waitnotes.length === 1 && /^Warm the cache is waiting on its own background work, 3 times, last at \d{1,2}:\d\d( [AP]M)?$/.test(d.waitnotes[0]) && d.replies === 1 && !d.live, JSON.stringify(d));
+check('a subagent whose meta says finished with no notification is in Past, ended without a report', !d.nowNA && /Find the flaky test ended without a report/.test(d.pastNA), JSON.stringify(d));
+await shot('rail-leftover');
+await ev(`document.querySelector('.rail .pr[data-agent="${NA}"]').click()`);
+await c.until(`__synopia.view() === '${NA}' && ${settled} && /The run went quiet/.test(document.getElementById('log').textContent)`, 5000);
+const nv = await ev(`JSON.stringify({ text: document.getElementById('log').textContent, live: !!document.querySelector('#log .liveln') })`).then(JSON.parse);
+check('in its view, its step with no result reads stopped, and no live line thinks', /stopped/.test(nv.text) && !/, running|Output shows when it finishes/.test(nv.text) && !nv.live, JSON.stringify({ live: nv.live, text: nv.text.slice(-300) }));
+await shot('rail-noword');
+await ev(`document.querySelector('[data-back]')?.click()`);
 
 // ---------- who started a run, by its sign on the card (R7.1, 2026-11-26) ----------
 // your `!` runs (one running, one ended) and the folder's credential refresh waiting for input, put in as the backend

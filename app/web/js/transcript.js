@@ -320,6 +320,7 @@ export function itemsHTML(items, sessionBusy, s) {
     if (!mid) { turnStart = ts; turnKey = key; turnMs = null; }
   };
   for (const it of items) {
+    if (it.folded) continue; // a reply folded into its "waiting" line
     /* your answer to a permission or plan card shows as your turn, before the tool it let run (R6.7) */
     if (it.k === "tool" && it.answer) { prompt(esc(it.answer), it.ts, `ans:${it.id}`); lastTs = it.ts; }
     /* a plan whose process ended before you answered reads "Not answered (Synopia quit)", as a question does */
@@ -351,6 +352,9 @@ export function itemsHTML(items, sessionBusy, s) {
     flush();
     /* it continued in another folder (R3.11): a quiet line in place, as a title change */
     if (it.k === "moved") { out.push([it.id, `<div class="done retitle moved">Continued in <span class="t">${esc(it.cwd || "another folder")}</span></div>`]); continue; }
+    /* a subagent's "waiting on its own background work" notifications (2026-12-01): one quiet line with a count, and
+       Claude's text-only replies to the repeats folded into it */
+    if (it.k === "waitnote") { const a = s && agentById(s, it.agent); out.push([it.id, `<div class="done retitle waitnote">${a ? esc(a.description) : "A subagent"} is waiting on its own background work${it.n > 1 ? `, ${it.n} times, last at ${hhmm(it.last)}` : ""}</div>`]); continue; }
     /* f, f set the turn aside for your messages (R9.8, 2026-11-26): its live line, as it was, still and struck through */
     if (it.k === "aside") { out.push([it.id, asideHTML(it, s, items)]); continue; }
     if (it.k === "claude") out.push([it.id, `<div class="ln claude${it.aside ? " aside" : ""}"><span class="g"${markAt(it.ts)}>●</span><div class="md">${md(it.text)}</div></div>`]);

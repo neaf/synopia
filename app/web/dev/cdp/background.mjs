@@ -23,10 +23,11 @@ if (process.argv[2] === 'make') {
   fs.mkdirSync(dir, { recursive: true });
   fs.writeFileSync(path.join(dir, `${A}.jsonl`),
     you(A, 'a-u1', 0, 'Wait for the build, then look around the demo folder.')
-    + tool(A, 'a-a1', 1, 'toolu_bsleep', 'Bash', { command: 'sleep 40; echo done', description: 'Wait for the build' })
-    + rec(A, { type: 'assistant', uuid: 'a-a2', timestamp: ts(2), message: { role: 'assistant', content: [{ type: 'text', text: 'Two subagents meanwhile.' }] } })
-    + tool(A, 'a-a3', 3, 'toolu_bfg', 'Agent', { description: 'Look around the demo folder', subagent_type: 'Explore', prompt: 'made-up' })
-    + tool(A, 'a-a4', 3, 'toolu_bbg', 'Agent', { description: 'Draft the notes', prompt: 'made-up', run_in_background: true }));
+    // one message: the shell and the two subagents run side by side
+    + tool(A, 'a-a1', 1, 'toolu_bsleep', 'Bash', { command: 'sleep 40; echo done', description: 'Wait for the build' }, 'msg_a1')
+    + rec(A, { type: 'assistant', uuid: 'a-a2', timestamp: ts(2), message: { id: 'msg_a1', role: 'assistant', content: [{ type: 'text', text: 'Two subagents meanwhile.' }] } })
+    + tool(A, 'a-a3', 3, 'toolu_bfg', 'Agent', { description: 'Look around the demo folder', subagent_type: 'Explore', prompt: 'made-up' }, 'msg_a1')
+    + tool(A, 'a-a4', 3, 'toolu_bbg', 'Agent', { description: 'Draft the notes', prompt: 'made-up', run_in_background: true }, 'msg_a1'));
   fs.writeFileSync(path.join(dir, `${B}.jsonl`),
     you(B, 'b-u1', 0, 'Run the slow tests.')
     + tool(B, 'b-a1', 1, 'toolu_bother', 'Bash', { command: 'sleep 60', description: 'Run the slow tests' }));

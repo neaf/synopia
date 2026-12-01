@@ -119,12 +119,14 @@ export const fresh = (s) => new Date(Date.now() - 60_000 + s * 1000).toISOString
 // `ts(s)` dates a record from its second; the default is `fresh`.
 export function records(cwd, ts = fresh) {
   const rec = (sid, o) => line({ cwd, sessionId: sid, ...o });
-  const reply = (sid, uuid, s, content) => rec(sid, { type: 'assistant', uuid, timestamp: ts(s), message: { role: 'assistant', content } });
+  // `mid`: the message id the record belongs to; parallel tool uses share one (one block per record). A tool use with no
+  // result that a later message follows reads stopped (2026-12-01).
+  const reply = (sid, uuid, s, content, mid) => rec(sid, { type: 'assistant', uuid, timestamp: ts(s), message: { ...(mid ? { id: mid } : {}), role: 'assistant', content } });
   return {
     rec,
     you: (sid, uuid, s, text) => rec(sid, { type: 'user', uuid, timestamp: ts(s), message: { role: 'user', content: text } }),
-    said: (sid, uuid, s, text) => reply(sid, uuid, s, [{ type: 'text', text }]),
-    tool: (sid, uuid, s, id, name, input) => reply(sid, uuid, s, [{ type: 'tool_use', id, name, input }]),
+    said: (sid, uuid, s, text, mid) => reply(sid, uuid, s, [{ type: 'text', text }], mid),
+    tool: (sid, uuid, s, id, name, input, mid) => reply(sid, uuid, s, [{ type: 'tool_use', id, name, input }], mid),
   };
 }
 

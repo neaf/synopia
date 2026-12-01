@@ -43,7 +43,7 @@ function subLines(s) {
 function subLine(x, depth) {
   const k = kindKey(x), at = depth ? ` style="--depth:${depth}"` : "";
   const mark = x.cron ? ind("s_cron") : x.waits ? ind("pause") : x.waiting ? ind("s_" + k) : x.running ? ind("k_" + k) : `${ind(bgMarkKey(x))}${ind("s_" + k)}`;
-  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${x.detached ? ` title="Detached process"` : ""}${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
+  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${x.detached ? ` title="Detached process"` : x.agent && x.agent.noReport ? ` title="Ended without a report"` : ""}${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
 }
 /* the row's state words, as in the status storyboard: working ones without an age, the rest with one. A command that
    runs has its timer, from its start (status.ts commandOf); resting ("Waiting", "Idle") has no age (R8.2, 2026-11-27) */

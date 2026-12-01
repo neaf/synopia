@@ -294,10 +294,44 @@ Seen 2026-11-26 in a live terminal session (CLI 2.1.33x; shape scan of keys, tag
 
 Rules Synopia uses:
 
-- A subagent whose latest notification says "waiting" runs (`waiting: true` while it is idle), so does a background one whose meta says `finished` while a shell or monitor of its own has no end yet (the notification lags). Woken (records in its file after that notification) it runs as usual. It is over at a later notification that isn't "waiting", or when the process ends (then stopped). The "waiting" `<result>` is not its report.
+- A subagent whose latest notification says "waiting" runs (`waiting: true` while it is idle). Until 2026-12-01 so did a background one whose meta says `finished` while a shell or monitor of its own had no end yet (the notification lags); now a finished meta with no notification at all is over (see "A subagent that ended without a word"), and the "waiting" notification that follows within moments makes it run again. Woken (records in its file after that notification) it runs as usual. It is over at a later notification that isn't "waiting", or when the process ends (then stopped). The "waiting" `<result>` is not its report.
 - A subagent's shell or monitor has ended when a notification with its tool use id lands in either file, or the SDK's `task_notification` says so; its task id comes from its result text. With none, it runs while its subagent runs. When the subagent is over: stopped ("Ended with its subagent") after a foreground subagent, a stopped or failed one, or the process's end; after a background subagent's "finished" it had ended ("Ended before its subagent finished", status `completed`), because the CLI says "waiting" while any of its own work runs.
 
 Code: `claude-jsonl.ts` `taskNotes` (`waiting`), `toolResultOf` (`taskId`); `transcript.ts` `note`, `agentRunning`, `idleWaiting`, `ownRunning`, `subBackground`. Test: `claude-jsonl.test.ts` "a subagent waiting on its own background work", `transcript.test.ts` "a subagent waiting on its own background work …" (three), page check `rail` (the waiting part).
+
+### A subagent left with work the CLI still lists
+
+Seen 2026-12-01 in a live session (described here in invented terms): a background subagent sent its report through SubagentHandback, which succeeded. It had started four background shells and two monitors about 25 minutes before. After that every turn of it ended "is waiting on its own background work": the main file got 63 such notifications over many hours, each one waking the subagent to say it had nothing left to do. The session's process tree held no process for any of those tasks, but the CLI's task bookkeeping still listed them as unfinished, so it kept waking.
+
+- The handback in the subagent's file: an assistant `tool_use` named `SubagentHandback` (`input.message`, its report), then its `tool_result`; an error result (`is_error: true`) means it didn't go. The report also lands in the main file as a user record `Another Claude session sent a message.` with `<agent-message from="<agent id>">` (Synopia's report item).
+- The repeats carry the agent id as `<task-id>` and no `<tool-use-id>`; each is a notification-only user record between turns, followed by Claude's short text reply in the main thread and a turn end.
+- A background shell or monitor runs as a child of the session's Claude Code: `/bin/zsh -c source <snapshot> … && eval '<command>' < /dev/null && pwd -P >| <tmp>/claude-<hex>-cwd`, the command's own `'` written as `'"'"'`; `ps -ww` shows a tab or newline in it as `\011`, `\012`. It starts at the tool's result, within a second (scripted check 2026-12-01, keys and the CLI's fixed text only). A WebSocket monitor (`Monitor` with `ws`) has no command and no process of its own.
+
+Rules Synopia uses:
+
+- Left over: a background subagent that handed its report back (a SubagentHandback result that isn't an error, else its report message in the main file), that has called no tool and wasn't resumed since, whose latest notification says "waiting", and that has shells or monitors of its own with no end.
+- `leftovers.ts` looks every 15 s while one exists: one `ps -wwx -o pid=,ppid=,lstart=,command=`, the session's Claude Code's tree (`reap.ts` `treeOf`). A task's process is a member whose command holds the task's (quotes, backslashes and runs of white space taken out, `\ooo` read as the byte), the one started within 10 s of the task's start first; a command match at another time counts too, so a doubt keeps it running.
+- A task that can't be matched (no command; no process known for the session; `ps` failed) ends only when the report went back 30 minutes ago and nothing happened since (no tool call, no monitor event in either file). 30 minutes is the Monitor tool's longest deadline: no monitor still runs on its own deadline then.
+- With none of its tasks running it is done (not stopped), and its tasks read `ended` with `leftover: true`, their end the report's time (their own end is unknown). `stopTask` still takes them: the stop is what closes the CLI's bookkeeping. A found process, a tool call, a resume or a real end notification undoes it.
+- Its repeated "waiting" notifications are one quiet item per subagent (`waitnote:<agent id>`, at the first, with `n` and the latest time `last`). A text-only reply in a turn that a repeat opened between turns is `folded` into it; a tool use in that turn unfolds the turn's text.
+
+Code: `transcript.ts` `handedBack`, `leftoverOf`, `leftovers`, `setLeftover`, `subBackground`, `note` (the `waitnote` item), `unfold`; `leftovers.ts`; `macos.ts` `procCommands`. Test: `transcript.test.ts` "a subagent left with work the CLI still lists …" (two), `leftovers.test.ts`, page check `rail` (the 2026-12-01 part).
+
+### A subagent that ended without a word
+
+Seen 2026-12-01 in a live session (invented terms here): a background subagent's own file ends on a user `tool_result`, then a `hook_cancelled` attachment and a `total_tokens_reminder` attachment, and no assistant record after them. Its meta has `finished: true`. The main file has no notification for it at all, and the session's process is alive. Synopia showed it Thinking for ever.
+
+- Rule: a subagent whose meta says `finished: true` and that has no notification of any kind (not even "waiting") is over, whatever its last record, its process alive or not. A resume and a "waiting" wait both follow a notification, so neither is lost. With no report it has `noReport: true`: "ended without a report" on its panel card and Past line, the still mark of an ended subagent. Its Agent step in the main transcript reads done.
+
+Code: `transcript.ts` `agentRunning`, `getAgent` (`noReport`), `refreshTool` (the Agent step). Test: `transcript.test.ts` "a subagent whose meta says finished with no notification …", page check `rail`.
+
+### A step with no result
+
+Seen 2026-12-01 in the same session (invented terms here): a subagent's Bash `tool_use` (a test run, during a memory crisis in which other runs were killed) never got a `tool_result`; the next record is an assistant text 40 minutes later, then nothing. Its meta says finished; no process for the command exists. Synopia showed the step "Running, Output shows when it finishes".
+
+- Rule: a tool use with no result reads `stopped` once a later assistant message of the same thread follows it (parallel tool uses share one message id, one block per record), or once its subagent is over by the main conversation's rule (`setOver`). A result that comes after all wins.
+
+Code: `transcript.ts` `assistant` (`passed`), `setOver`, `refreshTool`, `takeChanges` (syncs each subagent). Test: `transcript.test.ts` "a subagent whose meta says finished with no notification …".
 
 ### A subagent resumed by SendMessage
 

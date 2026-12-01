@@ -214,8 +214,9 @@ const canInterrupt = s => Boolean(s) && s.state.driven && !termPid(s) && (s.stat
 /* the run whose shell view is shown and that x, x stops there (R9.6, 2026-11-27: x closes what you look at; in
    the main view the session): your `!` command, the refresh, a detached process (SIGTERM, then SIGKILL, 2026-11-30),
    or Claude's background shell or monitor in a session Synopia drives. Esc in a terminal goes to the program, and Ctrl-C in insert mode interrupts it (bg-view.js).
-   Claude's foreground step is the turn: its view asks "Interrupt?" on Esc */
-const stoppable = s => { const b = shownBg(); return b && !b.step && bgState(b) === "running" && (b.own || b.creds || b.detached || (s.state.driven && !termPid(s))) ? b : null; };
+   Claude's foreground step is the turn: its view asks "Interrupt?" on Esc. A subagent's leftover shell or monitor
+   (ended, no process, the CLI still lists it, 2026-12-01) stops too: the stop closes the CLI's bookkeeping */
+const stoppable = s => { const b = shownBg(); return b && !b.step && (bgState(b) === "running" || b.leftover) && (b.own || b.creds || b.detached || (s.state.driven && !termPid(s))) ? b : null; };
 /* the main conversation's steps that can go: a running foreground Bash or Agent (the backend's `fg`), in a
    running turn of a session Synopia drives */
 const bgSteps = s => !s || !s.state.driven || termPid(s) || view || s.state.light !== "green" ? [] : s.items.filter(it => it.k === "tool" && it.fg && it.state === "running");

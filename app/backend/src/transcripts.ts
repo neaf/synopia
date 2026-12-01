@@ -236,6 +236,7 @@ export class Transcripts {
     const out: { you: string; claude: string }[] = [];
     for (const i of s.t.items) {
       if (i.k === 'you' && i.turnedDown) continue; // a tool you turned down: Claude carried on
+      if (i.folded) continue; // a reply to a repeat "waiting" notification
       if (i.k === 'you' && !i.interrupted) out.push({ you: i.text ?? '', claude: '' });
       else if (i.k === 'you' && out.length) {
         // An Esc Esc interrupt: say so, or the writer reads the turn as still waiting on its tool.
@@ -332,6 +333,12 @@ export class Transcripts {
   // The SDK's background_tasks_changed: the task ids of its live background work (REPLACE semantics).
   backgroundTasks(sid: string, taskIds: string[]): void {
     this.edit(sid, (t) => t.backgroundTasks(taskIds, new Date().toISOString()));
+  }
+
+  // leftovers.ts found a leftover subagent's work with no process (`at`, ms), or a process again (null).
+  setLeftover(sid: string, agent: string, at: number | null): void {
+    const s = this.live.get(sid);
+    if (s && s.t.setLeftover(agent, at === null ? null : new Date(at).toISOString())) this.emit(s);
   }
 
   // ---------- reading ----------
