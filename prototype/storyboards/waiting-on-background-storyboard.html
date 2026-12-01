@@ -1,0 +1,621 @@
+<!-- Design history, not the spec: where this storyboard differs from docs/requirements.md (R3.15, R4.2, R7.1, R8.2), the requirements win once decided. All data in it is invented. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synopia: is Claude waiting on a background job, or is the conversation free? Storyboard</title>
+<style>
+/* ===== app/web/css/app.css, as in the app (the rules these frames use, copied unchanged) ===== */
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 500; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 700; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Bold.woff2") format("woff2"); }
+@font-face { font-family: "JetBrains Mono NL"; font-weight: 400; font-display: block; src: url("../../app/web/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Regular.ttf") format("truetype"); }
+@font-face { font-family: "JetBrains Mono NL"; font-weight: 700; font-display: block; src: url("../../app/web/fonts/jetbrains-mono-nl/JetBrainsMonoNL-Bold.ttf") format("truetype"); }
+:root {
+  --mark-period: 2s; --mark-watch: 3s;
+  --canvas: #EDEFF2; --side: #E1E4E8; --panel: #FFFFFF; --sub: #F6F8FA; --line: #D0D7DE; --line-2: #E4E8EC;
+  --ink: #1F2328; --ink-2: #4B535C; --ink-3: #6E7781; --faint: #8C959F;
+  --red: #CF222E; --amber: #9A6700; --green: #1A7F37; --link: #0550AE;
+  --bash: #BF3989; --band: #F0F3F6;
+  --dot-amber: #D4A72C; --dot-green: #2DA44E;
+  --add-bg: #DAFBE1; --del-bg: #FFEBE9;
+  --sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+  --mono: "JetBrains Mono NL", "JetBrains Mono", ui-monospace, Menlo, monospace;
+  --log-font: 12px; --log-lh: 1.45;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+button { font: inherit; color: inherit; }
+code, .mono { font-family: var(--mono); font-size: .9em; }
+kbd { font-family: var(--mono); font-size: 10.5px; border: 1px solid var(--line); border-bottom-width: 2px; border-radius: 2.5px; padding: 0 3.5px; background: var(--panel); }
+
+/* sidebar */
+.side { background: var(--side); display: flex; flex-direction: column; min-height: 0; }
+.side-head { display: flex; align-items: center; gap: 9px; padding: 12.5px 12.5px 9px; border-right: 1px solid var(--line); }
+.side-head h1 { font-size: 15.5px; margin: 0; }
+.side-scroll { overflow-y: auto; overflow-x: hidden; flex: 1; padding: 0 0 11px; background: linear-gradient(to left, var(--line) 1px, transparent 1px); }
+.g-name { font-weight: 700; font-size: 12px; display: flex; gap: 7px; align-items: baseline; }
+.row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 9px; align-items: start;
+  width: 100%; padding: 7px 12.5px 8px; cursor: pointer; border-top: 1px solid transparent; border-bottom: 1px solid transparent; }
+.row[aria-current="true"] { background: var(--canvas); border-color: var(--line); }
+.r-main { min-width: 0; display: grid; gap: 1px; }
+.r-title { font-weight: 500; font-size: 12px; line-height: 1.3; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.row[aria-current="true"] .r-title { color: var(--ink); font-weight: 700; }
+.r-state { font-size: 11px; line-height: 1.3; font-weight: 500; }
+.row[data-state="red"] .r-state { color: var(--red); }
+.row[data-state="amber"] .r-state { color: var(--amber); }
+.row[data-state="green"] .r-state { color: var(--green); }
+.row[data-state="grey"] .r-state { color: var(--ink-3); }
+.r-now { font-size: 11px; color: var(--ink-3); line-height: 1.35; }
+.r-agent { font-size: 10.5px; color: var(--ink-3); line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.r-agent b { color: var(--kc, var(--green)); font-weight: 500; }
+.r-side { width: 12.5px; height: 16px; display: flex; align-items: center; justify-content: center; }
+.row { position: relative; }
+
+/* conversation and panel */
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 7px; min-width: 0; }
+.thread { grid-column: 1; grid-row: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.log { position: relative; overflow-y: auto; padding: 11px 16px 12.5px; min-height: 0; flex: 1 1 0; }
+.log .ln { overflow-wrap: anywhere; }
+.log, .status { font-family: var(--mono); font-size: var(--log-font); line-height: var(--log-lh); font-variant-ligatures: none; font-feature-settings: "calt" 0, "liga" 0; }
+.ln { display: grid; grid-template-columns: 2ch minmax(0, 1fr); margin: 0 0 11px; }
+.ln.claude > .g { color: var(--ink); }
+.ln.tool > .g, .ln.agent > .g { color: var(--dot-green); }
+.ln.tool.failed > .g { color: var(--red); }
+.ln .name { font-weight: 700; color: var(--ink); }
+.ln .dim, .res { color: var(--ink-3); }
+.res { display: grid; grid-template-columns: 3ch minmax(0, 1fr); }
+.res.failed { color: var(--red); }
+details.fold > summary { cursor: pointer; list-style: none; }
+details.fold > summary .hint { color: var(--faint); }
+.prompt { display: grid; grid-template-columns: 2ch minmax(0, 1fr); background: var(--band); border-left: 2.5px solid var(--link); margin: 3.5px -16px 11px; padding: 3.5px 16px 3.5px 13.5px; }
+.prompt > .g { color: var(--link); }
+.md p { margin: 0 0 .85em; }
+.md > :last-child { margin-bottom: 0; }
+.log { --dot-lift: calc(var(--log-font) * .084); }
+.ln > .g { position: relative; }
+.ln > .g > .ind { position: absolute; font-size: 10px; left: calc(.6ch - .5em); top: calc(var(--log-font) * var(--log-lh) / 2 - var(--dot-lift) - .5em); }
+.doneln { color: var(--ink-3); margin-bottom: 16px; }
+.doneln > .g > .ind { opacity: .55; }
+
+.rail { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.past { flex: 1; min-height: 0; overflow-y: auto; padding: 9px 0 36px; display: flex; flex-direction: column;
+  -webkit-mask-image: linear-gradient(to top, transparent 0, #000 57.5px); mask-image: linear-gradient(to top, transparent 0, #000 57.5px); }
+.rail h3 { font-size: 13.5px; margin: 0; padding: 0 12.5px 5.5px; display: flex; align-items: baseline; gap: 7px; }
+.past h3 { color: var(--faint); }
+.past > * { flex: none; }
+.pr { all: unset; box-sizing: border-box; display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 9px; width: 100%; padding: 2.5px 12.5px; cursor: pointer; font-size: 11.5px; line-height: 1.4; color: var(--ink-3); }
+.pr .n { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--ink-2); }
+.pr .d { color: var(--faint); font-variant-numeric: tabular-nums; }
+.pr { position: relative; isolation: isolate; }
+.now { border-bottom: 1px solid var(--line-2); padding: 7px 0 7px; flex: none; max-height: 55%; overflow-y: auto; }
+.card { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 9px; align-items: center;
+  margin: 0 7px 5.5px; width: calc(100% - 14.5px); padding: 7px 9px; border-radius: 5.5px; background: var(--panel); border: 1px solid var(--line); cursor: pointer; }
+.card .n { font-weight: 700; font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card .m { font-size: 11px; color: var(--ink-2); line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.card > .ind { grid-row: 1 / 3; align-self: center; font-size: 11px; }
+.card .d { color: var(--ink-3); font-variant-numeric: tabular-nums; font-size: 11px; grid-row: 1 / 3; grid-column: 3; }
+.main-row { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 14px minmax(0, 1fr) auto; column-gap: 9px; align-items: center;
+  margin: 0 7px; width: calc(100% - 14px); padding: 7px 9px; border-radius: 5.5px; border: 1px solid var(--line); cursor: pointer; }
+.main-row > .ind { grid-row: 1 / 3; align-self: center; }
+.main-row b { font-size: 12px; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main-row .m { grid-column: 2; font-size: 11px; line-height: 1.3; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.main-row .w { grid-row: 1 / 3; grid-column: 3; font-size: 11px; color: var(--ink-3); }
+.kid { position: relative; padding-top: 5.5px; }
+.kid > .card { margin: 0 7px 0 33px; width: calc(100% - 40px); }
+.kid > .card .n { min-height: 1.3em; }
+.kid > .tg { display: block; position: absolute; left: 22px; top: 0; bottom: 0; width: 11px; pointer-events: none; }
+.kid > .tg::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--guide); }
+.kid:last-child > .tg::before { bottom: auto; height: 29px; border-bottom: 1px solid var(--guide); width: 11px; }
+.kid .kid > .tg { left: 48px; }
+.kid .kid > .card { margin-left: 59px; width: calc(100% - 66px); }
+.card.ended { grid-template-columns: auto minmax(0, 1fr) auto; }
+.card.ended > .pm { grid-row: 1 / 3; align-self: center; display: inline-flex; align-items: center; gap: 3px; font-size: 11px; }
+.card.ended .d { color: var(--ink-3); }
+.kid:not(:last-child) > .tg::after { content: ""; position: absolute; left: 0; top: 28px; width: 11px; border-top: 1px solid var(--guide); }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* marks */
+.ind { display: inline-grid; place-items: center; width: 1em; height: 1em; position: relative; flex: none; vertical-align: middle; line-height: 0; }
+.ind > * { grid-area: 1 / 1; }
+.ind svg { width: 1em; height: 1em; display: block; overflow: visible; }
+.ind .chk { width: .32em; height: .6em; border: solid var(--ink-3); border-width: 0 .16em .16em 0; transform: translateY(-.07em) rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { .ind *, .ind *::before { animation: none !important; } }
+.ind { font-size: 11px; }
+.r-side .ind { font-size: 11px; }
+.r-agent .ind { font-size: 9px; vertical-align: -1px; }
+.main-row .ind { font-size: 11px; }
+.pr .pm { display: inline-flex; align-items: center; gap: 4px; margin-right: 6px; }
+.pr .pm .ind { font-size: 9px; }
+:root { --k-sub: #1A7F37; --k-fork: #8250DF; --k-shell: #0B7A82; --k-mon: #0E6BA8; --k-cron: #57606A; }
+.kw { font-weight: 700; color: var(--kc); }
+.kc-sub { --kc: var(--k-sub); } .kc-fork { --kc: var(--k-fork); } .kc-shell { --kc: var(--k-shell); } .kc-mon { --kc: var(--k-mon); } .kc-cron { --kc: var(--k-cron); }
+.ind svg.k { width: 1em; height: 1em; display: block; overflow: visible; }
+.ind .rot { transform-box: view-box; transform-origin: 50% 50%; animation: spin var(--d, 1s) linear infinite; }
+@keyframes bounce {
+  0%   { transform: translateX(0) scaleX(.42); }
+  25%  { transform: translateX(0) scaleX(1); }
+  50%  { transform: translateX(2.44px) scaleX(.42); }
+  75%  { transform: translateX(0) scaleX(1); }
+  100% { transform: translateX(0) scaleX(.42); }
+}
+.ind .bounce { transform-box: fill-box; transform-origin: 0 50%; animation: bounce var(--mark-period) linear infinite; }
+@media (prefers-reduced-motion: reduce) { .ind .rot, .ind .bounce { animation: none; } }
+
+/* groups as a tree */
+:root { --guide: #B1BAC4; }
+.tree { margin-top: 12px; }
+.tree .th { display: flex; align-items: center; gap: 8px; padding: 0 12px 0 12px; }
+.tree .g-name { font-weight: 700; font-size: 12.5px; flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tg { display: none; }
+.tree .row { padding-left: 28px; }
+.row { grid-template-columns: 20px minmax(0, 1fr); column-gap: 8px; }
+.row .r-side { order: -1; align-self: start; width: 20px; height: 20px; box-sizing: border-box; margin-top: -2px;
+  border: 1px solid var(--guide); border-radius: 6px; background: var(--sub); display: flex; align-items: center; justify-content: center; }
+.row[aria-current="true"] .r-side { background: var(--panel); }
+.row .r-side .ind { display: grid; place-items: center; width: 11px; height: 11px; font-size: 11px; line-height: 0; margin: 0; }
+.tree .row .tg { display: block; position: absolute; left: 17px; top: -1px; bottom: -1px; width: 11px; pointer-events: none; }
+.tree .row .tg::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; border-left: 1px solid var(--guide); }
+.tree .row:last-child .tg::before { bottom: auto; height: 18.5px; border-bottom: 1px solid var(--guide); width: 11px; }
+.tree .row:not(:last-child) .tg::after { content: ""; position: absolute; left: 0; top: 17.5px; width: 11px; border-top: 1px solid var(--guide); }
+.side-scroll .row { padding-top: 9px; padding-bottom: 10px; }
+.tree.others .g-name { color: var(--ink-3); }
+
+/* dark sidebar; the open session is a light cut-out that runs into the canvas */
+.side { background: #22272E; color: #E6EDF3;
+  --guide: #545D68; --k-sub: #3FB950; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-fork: #BC8CFF; --k-cron: #ADBAC7; }
+.side-head { border-right-color: #22272E; }
+.side-head h1 { color: #F0F6FC; }
+.side-scroll { background: none; }
+.side .tree .g-name { color: #F0F6FC; }
+.side .tree.others .g-name { color: #9198A1; }
+.side .row .r-title { color: #CDD9E5; }
+.side .row .r-now { color: #9198A1; }
+.side .row[data-state="red"] .r-state { color: #FF7B72; }
+.side .row[data-state="amber"] .r-state { color: #E3B341; }
+.side .row[data-state="green"] .r-state { color: #56D364; }
+.side .row[data-state="grey"] .r-state { color: #8C959F; }
+.side .row .r-agent { color: #9198A1; }
+.side .row .r-side { border-color: var(--guide); background: #F6F8FA; }
+.side .row[aria-current="true"] { background: var(--canvas); border-color: var(--canvas);
+  --k-sub: #1A7F37; --k-shell: #0B7A82; --k-mon: #0E6BA8; --k-fork: #8250DF; --k-cron: #57606A; }
+.side .row[aria-current="true"] .r-title { color: var(--ink); }
+.side .row[aria-current="true"] .r-now { color: var(--ink-2); }
+.side .row[aria-current="true"][data-state="green"] .r-state { color: var(--green); }
+.side .row[aria-current="true"][data-state="amber"] .r-state { color: var(--amber); }
+.side .row[aria-current="true"][data-state="grey"] .r-state { color: var(--ink-3); }
+.side .row[aria-current="true"] .r-agent { color: var(--ink-3); }
+.side .row[aria-current="true"] .r-side { background: var(--panel); }
+.side .tree .row[aria-current="true"] .tg::before, .side .tree .row[aria-current="true"] .tg::after { border-color: #8C959F; }
+.side .row { width: calc(100% - 6px); margin-left: 6px; }
+.side .row[aria-current="true"] { border-radius: 9px 0 0 9px; }
+.cap { display: none; position: absolute; right: 0; width: 9px; height: 9px; pointer-events: none; }
+.side .row[aria-current="true"] .cap { display: block; }
+.cap.ct { top: -10px; background: radial-gradient(circle at 0 0, transparent 8.5px, var(--canvas) 9px); }
+.cap.cb { bottom: -10px; background: radial-gradient(circle at 0 100%, transparent 8.5px, var(--canvas) 9px); }
+:root { --mk-0550AE: #0550AE; --mk-0B7A82: #0B7A82; --mk-0E6BA8: #0E6BA8; --mk-1A7F37: #1A7F37; --mk-7CC48F: #7CC48F; --mk-8250DF: #8250DF; --mk-B6E0E3: #B6E0E3; --mk-C6E9D0: #C6E9D0; --mk-E2D6F8: #E2D6F8; }
+.side { --mk-0550AE: #4493F8; --mk-0B7A82: #39C5CF; --mk-0E6BA8: #58A6FF; --mk-1A7F37: #3FB950; --mk-7CC48F: #2E7D45; --mk-8250DF: #BC8CFF; --mk-B6E0E3: #1B4B50; --mk-C6E9D0: #1F4D2C; --mk-E2D6F8: #3E2F66; }
+.side .ind { --red: #FF7B72; --ink-3: #9198A1; --link: #58A6FF; --dot-amber: #E3B341; --amber: #E3B341; --green: #3FB950; --line-2: #444C56; }
+.side .row[aria-current="true"] { --mk-0550AE: #0550AE; --mk-0B7A82: #0B7A82; --mk-0E6BA8: #0E6BA8; --mk-1A7F37: #1A7F37; --mk-7CC48F: #7CC48F; --mk-8250DF: #8250DF; --mk-B6E0E3: #B6E0E3; --mk-C6E9D0: #C6E9D0; --mk-E2D6F8: #E2D6F8; }
+.side .row[aria-current="true"] .ind { --red: #CF222E; --ink-3: #6E7781; --link: #0550AE; --dot-amber: #D4A72C; --amber: #9A6700; --green: #1A7F37; --line-2: #E4E8EC; }
+.side .row .r-side { background: #2D333B; border-color: #545D68; border-width: 1px; }
+.side .row[aria-current="true"] .r-side { background: var(--panel); border-color: #8C959F; }
+.tree.others .row .tg { display: none; }
+.r-agent { display: flex; align-items: center; gap: 5px; }
+.r-agent[style*="--depth"] { padding-left: calc(var(--depth) * 17.5px); }
+.r-agent .el { flex: none; width: 7px; height: 7px; margin: -6px 1px 0 2px; border-left: 1px solid var(--guide); border-bottom: 1px solid var(--guide); }
+.r-agent b, .r-agent .ind { flex: none; }
+.r-agent b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
+.r-agent .ind { margin: 0; }
+.main-row { box-shadow: none; }
+.main-row[data-state="green"] { background: #E6F6EA; border-color: #B4E2C0; }
+.main-row[data-state="red"] { background: #FFEBE9; border-color: #FFCECB; }
+.main-row[data-state="amber"] { background: var(--sub); }
+.main-row[aria-current="true"] { border-color: var(--ink); }
+</style>
+<style>
+/* ===== app/web/css/dark.css, as in the app; :root[data-theme="dark"] scoped to a frame (.sb-dark.sb-dark) ===== */
+.sb-dark.sb-dark {
+  color-scheme: dark;
+  --canvas: #2A3038; --side: #22272E; --panel: #333A44; --sub: #2E353E; --line: #535D6A; --line-2: #434B57;
+  --ink: #E6EDF3; --ink-2: #C5CED8; --ink-3: #A3AEBA; --faint: #9AA5B1;
+  --red: #FF7B72; --amber: #E3B341; --green: #56D364; --link: #6CB6FF;
+  --bash: #F778BA; --band: #2C3644;
+  --dot-amber: #E3B341; --dot-green: #3FB950;
+  --add-bg: #2A4234; --del-bg: #482D31; --sel: #1F3B5C; --guide: #606B78;
+  --k-sub: #3FB950; --k-fork: #BC8CFF; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-cron: #ADBAC7;
+  --mk-0550AE: #4493F8; --mk-0B7A82: #39C5CF; --mk-0E6BA8: #58A6FF; --mk-1A7F37: #3FB950; --mk-7CC48F: #2E7D45;
+  --mk-8250DF: #BC8CFF; --mk-B6E0E3: #1B4B50; --mk-C6E9D0: #1F4D2C; --mk-E2D6F8: #3E2F66;
+  --blue-bg: #1F3B5C; --blue-line: #4493F8; --red-bg: #4A2A2D; --red-line: #7A3B3E; --green-bg: #243F2E; --green-line: #2F6B3F;
+}
+.sb-dark.sb-dark .ind { --red: #FF7B72; --ink-3: #9198A1; --link: #58A6FF; --dot-amber: #E3B341; --amber: #E3B341; --green: #3FB950; --line-2: #444C56; }
+.sb-dark.sb-dark .side .row[aria-current="true"] { --k-sub: #3FB950; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-fork: #BC8CFF; --k-cron: #ADBAC7;
+  --mk-0550AE: #4493F8; --mk-0B7A82: #39C5CF; --mk-0E6BA8: #58A6FF; --mk-1A7F37: #3FB950; --mk-7CC48F: #2E7D45;
+  --mk-8250DF: #BC8CFF; --mk-B6E0E3: #1B4B50; --mk-C6E9D0: #1F4D2C; --mk-E2D6F8: #3E2F66; }
+.sb-dark.sb-dark .side .row[aria-current="true"] .ind { --red: #FF7B72; --ink-3: #9198A1; --link: #58A6FF; --dot-amber: #E3B341; --amber: #E3B341; --green: #3FB950; --line-2: #444C56; }
+.sb-dark.sb-dark .side .row[aria-current="true"] .r-side { border-color: #6E7781; }
+.sb-dark.sb-dark .main-row[data-state="green"] { background: var(--green-bg); border-color: var(--green-line); }
+.sb-dark.sb-dark .main-row[data-state="red"] { background: var(--red-bg); border-color: var(--red-line); }
+.sb-dark.sb-dark .main-row[aria-current="true"] { border-color: var(--ink); }
+</style>
+<style>
+/* ===== the proposal under review (x-): the waiting words, the pointer on the waited line, option C's mark ===== */
+/* the row's state line stays one line; a long job name is cut with an ellipsis */
+.r-state.x-one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+/* the pointer (B): the waited line's corner, in the line's light ink, ends in a 4px arrowhead at the mark */
+.side { --x-ptr: #CDD9E5; }
+.side .row[aria-current="true"] { --x-ptr: var(--ink-2); }
+.r-agent.x-wait .el { position: relative; border-color: var(--x-ptr); }
+.r-agent.x-wait .el::after { content: ""; position: absolute; right: -4px; bottom: -3.5px; border-left: 4px solid var(--x-ptr); border-top: 3px solid transparent; border-bottom: 3px solid transparent; }
+/* the same arrowhead on the panel's tick into the waited card */
+.kid.x-wait > .tg > .x-ah { position: absolute; left: 6px; top: 25px; border-left: 5px solid var(--ink-2); border-top: 3.5px solid transparent; border-bottom: 3.5px solid transparent; }
+
+/* ===== the storyboard page; every class here starts with sb- ===== */
+:root { --pg-bg: #F6F7F9; --pg-ink: #1F2328; --pg-ink2: #4B535C; --pg-ink3: #6E7781; --pg-line: #D0D7DE; --pg-card: #fff; --pg-rec: #0550AE; --pg-hi: #FFF1B3; }
+:root[data-theme="dark"] { --pg-bg: #1C2128; --pg-ink: #CDD9E5; --pg-ink2: #ADBAC7; --pg-ink3: #8C959F; --pg-line: #444C56; --pg-card: #22272E; --pg-rec: #539BF5; --pg-hi: #5C4A16; }
+body { background: var(--pg-bg); color: var(--pg-ink); font: 400 14.5px/1.5 var(--sans); }
+.sb-page { max-width: 1500px; margin: 0 auto; padding: 28px 32px 80px; }
+.sb-top { display: flex; gap: 24px; align-items: flex-start; }
+.sb-top > div { flex: 1; }
+.sb-top h1 { font-size: 30px; line-height: 1.15; margin: 0 0 8px; letter-spacing: -.01em; }
+.sb-btns { display: flex; gap: 8px; }
+.sb-btn { background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 5px; padding: 4px 11px; font: inherit; font-size: 12.5px; color: var(--pg-ink); cursor: pointer; }
+.sb-p { margin: 0 0 8px; color: var(--pg-ink2); max-width: 100ch; }
+.sb-toc { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 13.5px; }
+.sb-toc a, .sb-page a { color: var(--pg-rec); }
+.sb-part { font-size: 25px; line-height: 1.2; margin: 64px 0 6px; padding-top: 18px; border-top: 1px solid var(--pg-line); }
+.sb-h { font-size: 18px; line-height: 1.25; margin: 34px 0 6px; }
+.sb-lede { margin: 0 0 14px; color: var(--pg-ink2); max-width: 100ch; }
+.sb-page code { font-size: .88em; }
+.sb-sum { display: grid; grid-template-columns: 1.2fr 1fr 1fr; gap: 16px; margin: 22px 0 0; }
+.sb-sum > section { background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 8px; padding: 14px 18px; font-size: 13.5px; color: var(--pg-ink2); }
+.sb-sum h2 { font-size: 16px; margin: 0 0 8px; color: var(--pg-ink); }
+.sb-sum ul, .sb-sum ol { margin: 0; padding-left: 18px; display: grid; gap: 6px; }
+.sb-sum b { color: var(--pg-ink); }
+.sb-opts { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 20px; align-items: start; }
+.sb-opt { margin: 0; min-width: 0; }
+.sb-opt > header { margin: 0 2px 8px; font-size: 13.5px; color: var(--pg-ink2); }
+.sb-opt > header b { display: flex; align-items: center; gap: 8px; color: var(--pg-ink); font-size: 14.5px; }
+.sb-rtag { font-size: 11.5px; font-weight: 700; color: #fff; background: var(--pg-rec); border-radius: 4px; padding: 0 6px; line-height: 18px; }
+:root[data-theme="dark"] .sb-rtag { color: #1C2128; }
+.sb-ntag { font-size: 11.5px; font-weight: 400; color: var(--pg-ink3); }
+.sb-opt.sb-rec .sb-frame { box-shadow: 0 0 0 2px var(--pg-rec); }
+.sb-strip { display: grid; grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr)); gap: 20px; align-items: start; margin-top: 16px; }
+.sb-state { margin: 0; min-width: 0; }
+.sb-do { margin: 0 2px 7px; font-size: 13.5px; color: var(--pg-ink); }
+.sb-do i { font-style: normal; display: inline-grid; place-items: center; width: 20px; height: 20px; margin-right: 6px; border-radius: 50%; border: 1px solid var(--pg-line); font-size: 11.5px; color: var(--pg-ink2); }
+.sb-see { margin: 7px 2px 0; font-size: 13px; color: var(--pg-ink2); }
+.sb-stack { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; }
+.sb-why { margin: 16px 0 0; padding: 12px 16px; background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 8px; font-size: 14px; color: var(--pg-ink2); max-width: 120ch; }
+.sb-why b { color: var(--pg-ink); }
+.sb-why p { margin: 0 0 8px; } .sb-why p:last-child { margin: 0; }
+table.sb-t { border-collapse: collapse; font-size: 13.5px; background: var(--pg-card); border: 1px solid var(--pg-line); border-radius: 8px; overflow: hidden; max-width: 140ch; }
+.sb-t th, .sb-t td { text-align: left; vertical-align: top; padding: 7px 12px; border-bottom: 1px solid var(--pg-line); }
+.sb-t th { color: var(--pg-ink); font-weight: 700; }
+.sb-t td { color: var(--pg-ink2); }
+.sb-t tr:last-child td { border-bottom: 0; }
+ul.sb-rej { margin: 0; padding-left: 20px; display: grid; gap: 6px; max-width: 120ch; color: var(--pg-ink2); }
+ul.sb-rej b { color: var(--pg-ink); }
+footer.sb-foot { margin-top: 64px; padding-top: 14px; border-top: 1px solid var(--pg-line); color: var(--pg-ink3); font-size: 13px; }
+.sb-hi { background: var(--pg-hi); color: inherit; border-radius: 2px; }
+
+/* frames: the sidebar at the app's 270px, the background panel at 320px (on 9px of canvas), a crop of the log */
+.sb-frame { font: 400 13px/1.5 var(--sans); color: var(--ink); min-width: 0; }
+.sb-sidec { width: 272px; max-width: 100%; border: 1px solid #22272E; border-radius: 9px; overflow: hidden; background: #22272E; }
+.sb-sidec > .side { padding: 0 0 6px; }
+.sb-railc { width: 340px; max-width: 100%; background: var(--canvas); border: 1px solid #D0D7DE; border-radius: 9px; padding: 9px; }
+.sb-railc .past { flex: none; padding-bottom: 12px; }
+.sb-logc { width: 100%; max-width: 560px; background: var(--canvas); border: 1px solid #D0D7DE; border-radius: 9px; padding: 9px; }
+.sb-logc .log { overflow: visible; flex: none; }
+.sb-stack > div:has(> .sb-logc) { width: 100%; }
+.sb-frame.sb-dark { border-color: #22272E; }
+.sb-frame button { cursor: default; }
+.sb-pair { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+.sb-cap { font-size: 12.5px; color: var(--pg-ink3); margin: 6px 2px 0; }
+:root[data-theme="dark"] .sb-page :is(.sb-do, .sb-see, .sb-lede, .sb-p, .sb-why, .sb-t) kbd { background: var(--pg-card); border-color: var(--pg-line); color: var(--pg-ink); }
+.sb-marks { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; max-width: 900px; }
+.sb-marks figure { margin: 0; display: grid; gap: 8px; justify-items: center; padding: 14px 6px 10px; border-radius: 8px; background: #22272E; }
+.sb-marks figcaption { font-size: 12.5px; color: #9198A1; text-align: center; }
+.sb-marks .big { font-size: 44px; }
+.sb-marks .side { background: none; width: 230px; }
+.sb-grey { filter: grayscale(1); }
+body.sb-reduced .ind *, body.sb-reduced .ind *::before { animation: none !important; }
+@media (max-width: 1250px) { .sb-opts, .sb-strip { --n: 2 !important; } .sb-sum { grid-template-columns: 1fr; } }
+@media (max-width: 800px) { .sb-opts, .sb-strip { --n: 1 !important; } .sb-page { padding: 18px 14px 60px; } .sb-marks { grid-template-columns: repeat(2, 1fr); } }
+</style>
+</head>
+<body>
+<div class="sb-page">
+  <div class="sb-top">
+    <div>
+      <h1>Is Claude waiting on that background job, or can I go on?</h1>
+      <p class="sb-p">Two sessions can both read "Idle, 1 running in the background" today. In one, the background jobs are side topics and you can keep talking. In the other, Claude has said it can't go on until a job reports. This page compares how Synopia could know which case it is, and how the sidebar row and the Main conversation card could show it. Frames use the app's own CSS and markup; only the waiting words, the pointer on the waited line and option C's mark are new. Every session, job, reply and time here is invented.</p>
+      <ul class="sb-toc">
+        <li><a href="#summary">Summary</a></li><li><a href="#picture">The design in one picture</a></li><li><a href="#today">1. Today</a></li><li><a href="#know">2. How Synopia knows</a></li><li><a href="#look">3. How the row and card show it</a></li><li><a href="#flow">4. Until the job reports</a></li><li><a href="#marks">5. Shape, greyscale, motion</a></li><li><a href="#dark">6. Light and dark</a></li><li><a href="#edges">Edge cases</a></li><li><a href="#rejected">Rejected</a></li>
+      </ul>
+    </div>
+    <div class="sb-btns"><button class="sb-btn" id="sb-theme" type="button">Dark mode</button><button class="sb-btn" id="sb-motion" type="button">Preview reduced motion</button></div>
+  </div>
+
+  <div class="sb-sum" id="summary">
+    <section>
+      <h2>Recommended: a tool Claude calls, words plus a pointer</h2>
+      <ul>
+        <li><b>Claude says when it waits.</b> A new tool, <code>wait_on</code>, in the <code>synopia</code> server every session already has. Claude calls it as the last step of a turn, naming the background jobs it can't go on without. It asks no permission: it changes nothing but Synopia's display.</li>
+        <li><b>The wait lasts until the next turn starts.</b> The job's end wakes Claude with its report, so the next turn is when it reads it. Your message starts a turn too. A job stopped with no report clears it at once. If Claude still waits after that turn, it calls the tool again.</li>
+        <li><b>The row reads "Waiting on Watch the staging deploy".</b> Grey, the still agent mark, one line cut with an ellipsis. Two jobs read "Waiting on Watch the staging deploy and 1 more".</li>
+        <li><b>The waited sub-line points.</b> Its corner ends in a small arrowhead, so you see which moving line holds the conversation. The panel draws the same arrowhead on the tick into that card, and the card adds "Claude waits on it".</li>
+        <li><b>Main conversation reads "Waiting"</b> where it read "Idle"; its count line stays.</li>
+        <li><b>If Claude doesn't call it, nothing changes.</b> The row reads "Idle, N running in the background", as today.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Requirement changes</h2>
+      <ul>
+        <li><b>R3.15:</b> a second tool, <code>wait_on(jobs)</code>: the ids of running background jobs the main conversation started. It refuses a job that isn't running or that a subagent started. Unlike <code>start_session</code>, it asks no permission. Its step reads <code>Wait on(Watch the staging deploy)</code>; a fold names it "waits on 1 job".</li>
+        <li><b>R8.2:</b> new state "waiting on background work": from the call to the next turn's start, or until every named job ended with no report. Still agent mark, grey. Then "Idle" or "Your turn" by today's rule.</li>
+        <li><b>R4.2:</b> the state line reads "Waiting on &lt;name&gt;" and stays one line. The waited sub-line's corner ends in an arrowhead. "A sub-line has no state word" stays: the arrowhead is a shape, not a word.</li>
+        <li><b>R7.1:</b> the Main conversation card's word reads "Waiting". The waited card's tick ends in the arrowhead, and its line reads "subagent, Claude waits on it" in place of its start time (the timer stays).</li>
+        <li><b>status.ts header, FR-STAT-02:</b> "resting" splits into idle and waiting, with the names of the jobs waited on.</li>
+      </ul>
+    </section>
+    <section>
+      <h2>Open questions</h2>
+      <ol>
+        <li><b>Should the appended harness rules mention the tool, as well as its description?</b> Recommended: no, the description is the one place. Add a rule line only if a week of use shows Claude forgets to call it.</li>
+        <li><b>Can Claude name several jobs in one call?</b> Recommended: yes. The row names the first and adds "and 1 more"; every waited line gets the arrowhead.</li>
+        <li><b>Should waiting reach the Dock badge or a notification?</b> Recommended: no. Nothing waits on you, so it counts like Idle.</li>
+        <li><b>Should a wait outlive a turn you start?</b> Recommended: no. Your message clears it, and Claude calls the tool again if it still waits. One rule, no stale wait.</li>
+      </ol>
+    </section>
+  </div>
+
+  <h2 class="sb-part" id="picture">The design in one picture</h2>
+  <p class="sb-lede">10:08 AM. Three sessions. "Release notes for 2.4" runs three side topics while you keep talking. "Preview deploy for demo-app" is open: Claude waits on its subagent "Watch the staging deploy" before it runs the smoke tests. Look first at the second row's state line, then at the arrowhead on its first sub-line.</p>
+  <div class="sb-pair" id="pic"></div>
+
+  <h2 class="sb-part" id="today">1. Today: two sessions, one word</h2>
+  <p class="sb-lede">Both rows read "Idle, N running in the background" with the still agent mark, and both Main conversation cards read "Idle". In "Release notes for 2.4", Claude's last reply ends "Meanwhile, here's the outline; tell me what to cut." In "Preview deploy for demo-app" it ends "The agent checks the deploy every minute. When the preview is up I'll pass on its start message and run the smoke tests." Only the reply tells them apart, and the reply is in the transcript, not the sidebar.</p>
+  <div class="sb-pair" id="today-f"></div>
+
+  <h2 class="sb-part" id="know">2. How Synopia knows Claude waits</h2>
+  <p class="sb-lede">Three ways, each shown on the same two replies: the blocked one above, and the free one from "Release notes for 2.4", which ends "I'll tell you when the docs build finishes." The free reply is the hard case: it mentions a job and a finish, yet you can go on. On 2026-11-27 an open-items list that a model kept was removed for being noisy and stale, so how each option fails matters as much as how it works.</p>
+  <div class="sb-opts" id="know-o"></div>
+  <h3 class="sb-h">How predictable each one is</h3>
+  <table class="sb-t">
+    <tr><th></th><th>A. Claude calls <code>wait_on</code></th><th>B. A model reads the reply</th><th>C. A rule reads the reply</th></tr>
+    <tr><td>Same input, same row?</td><td>Yes: the row follows a step in the transcript</td><td>No: a rerun can label differently</td><td>Yes, but you can't see the rule</td></tr>
+    <tr><td>When the row changes</td><td>As the turn ends</td><td>1 to 3 s after it ends: Idle, then Waiting</td><td>As the turn ends</td></tr>
+    <tr><td>Cost</td><td>One tool call in Claude's turn</td><td>One model call for every turn that ends with work in the background</td><td>None</td></tr>
+    <tr><td>The blocked reply</td><td>Waiting on Watch the staging deploy</td><td>Most likely Waiting</td><td>Missed: the reply says "the agent", not its name, and no wait word</td></tr>
+    <tr><td>The free reply</td><td>Idle: Claude doesn't call it</td><td>Could go either way</td><td>Wrong: "when the docs build finishes" matches</td></tr>
+    <tr><td>When it's wrong, you see why</td><td>Yes: the step <code>Wait on(…)</code> is in the log</td><td>No trace</td><td>No trace</td></tr>
+    <tr><td>When it's wrong, the cost</td><td>Missed: as today. Wrong: you type anyway, and your message clears it</td><td>Both ways, with no pattern you can learn</td><td>Both ways, in the cases above, on every such reply</td></tr>
+  </table>
+
+  <h2 class="sb-part" id="look">3. How the row and the card show it</h2>
+  <p class="sb-lede">All three use the words "Waiting on Watch the staging deploy" on the row and "Waiting" on the card; they differ in what else carries it. The free session stays "Idle, 3 running in the background" in each. Each option shows the sidebar and the open session's panel.</p>
+  <div class="sb-opts" id="look-o"></div>
+
+  <h2 class="sb-part" id="flow">4. From the wait until the job reports</h2>
+  <p class="sb-lede">The recommended design through one wait. The subagent finds the preview up at 10:14 AM. Its report wakes Claude, which is the moment the wait ends; the shell "Tail the server log" goes on running after.</p>
+  <div class="sb-strip" id="flow-s"></div>
+
+  <h2 class="sb-part" id="marks">5. Shape, greyscale, motion</h2>
+  <p class="sb-lede">The arrowhead tells the waited line from the others without colour; the row's still agent mark doesn't move, because Claude isn't doing anything; the waited job's own mark keeps moving, because it runs. Top row in colour, bottom row in greyscale, at the sidebar's real size and 4 times larger. "Preview reduced motion" stops every mark, as the system setting does.</p>
+  <div class="sb-marks" id="marks-c"></div>
+  <div class="sb-marks sb-grey" id="marks-g" style="margin-top:12px"></div>
+
+  <h2 class="sb-part" id="dark">6. Light and dark, recommended</h2>
+  <p class="sb-lede">The sidebar stays the darkest surface in both; the open row is the canvas in each theme. The arrowhead takes the line's light ink on the dark sidebar and the row's ink on the open row, so it reads at 1px lines in both.</p>
+  <div class="sb-pair" id="dark-f"></div>
+
+  <h2 class="sb-part" id="edges">Edge cases</h2>
+  <p class="sb-lede">Each frame is the recommended design.</p>
+  <div class="sb-strip" id="edges-s"></div>
+
+  <h2 class="sb-part" id="rejected">Rejected</h2>
+  <ul class="sb-rej">
+    <li><b>The tool, with the rule as a fallback when Claude doesn't call it.</b> Two ways to reach one state, and the fallback brings back the rule's false "Waiting" on the free session.</li>
+    <li><b>A short word, "Waiting, 2 running in the background", with only the pointer.</b> The name is the reminder you asked for; with the short word you read down the lines to find it.</li>
+    <li><b>A red or amber tint for waiting.</b> Red means it needs you, amber a stopped or retrying turn; nothing here waits on you.</li>
+    <li><b>A moving mark on the row while it waits.</b> Motion means an agent is doing something; the main agent is not, and the waited job's own line already moves.</li>
+    <li><b>Waiting as a state word on the sub-line.</b> R4.2 removed state words from sub-lines on 2026-11-27; the arrowhead says it by shape.</li>
+    <li><b>Asking you to mark the wait yourself.</b> It's Claude's plan, not yours, and a manual flag goes stale the moment the job ends.</li>
+  </ul>
+
+  <footer class="sb-foot">Synopia, waiting on background work, storyboard, 30 November 2026. All content is invented.</footer>
+</div>
+
+<script>
+/* the marks, as js/marks.js MARKS */
+const SVG = '<svg class="k" viewBox="0 0 12 12" fill="none" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">';
+const M = {
+  work: SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-C6E9D0)" stroke-width="1.8"/><circle cx="6" cy="6" r="4.8" stroke="var(--mk-1A7F37)" stroke-width="1.8" pathLength="4" stroke-dasharray="1.6 2.4" class="rot" style="--d:var(--mark-period)"/><circle cx="6" cy="6" r="1.8" fill="var(--mk-1A7F37)"/></svg>',
+  stopped: '<svg class="k" viewBox="0 0 12 12" aria-hidden="true"><rect x="2.3" y="2.3" width="7.4" height="7.4" rx="1.1" fill="var(--ink-3)"/></svg>',
+  done: '<i class="chk"></i>',
+  k_sub: SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-7CC48F)" stroke-width="1.6"/><g class="rot" style="--d:var(--mark-period)"><circle cx="6" cy="1.6" r="1.8" fill="var(--mk-1A7F37)"/></g></svg>',
+  k_shell: SVG + '<path d="M1.8 3.2 5 6 1.8 8.8" stroke="var(--mk-0B7A82)" stroke-width="1.8"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-B6E0E3)" stroke-width="1.9"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-0B7A82)" stroke-width="1.9" class="bounce"/></svg>',
+  k_mon: SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-0E6BA8)" stroke-width="1.4"/><g class="rot" style="--d:var(--mark-watch)"><path d="M6 6H1.9A4.1 4.1 0 0 1 6 1.9Z" fill="var(--mk-0E6BA8)" fill-opacity=".28" stroke="none"/><line x1="6" y1="6" x2="6" y2="2.6" stroke="var(--mk-0E6BA8)" stroke-width="1.6"/></g></svg>',
+  s_agent: SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-1A7F37)" stroke-width="1.8"/><circle cx="6" cy="6" r="1.8" fill="var(--mk-1A7F37)"/></svg>',
+  s_sub: SVG + '<circle cx="6" cy="6" r="4.4" stroke="var(--mk-7CC48F)" stroke-width="1.6"/><circle cx="6" cy="1.6" r="1.8" fill="var(--mk-1A7F37)"/></svg>',
+  s_shell: SVG + '<path d="M1.8 3.2 5 6 1.8 8.8" stroke="var(--mk-0B7A82)" stroke-width="1.8"/><line x1="6.4" y1="9.5" x2="10.6" y2="9.5" stroke="var(--mk-0B7A82)" stroke-width="1.9"/></svg>',
+  s_mon: SVG + '<circle cx="6" cy="6" r="4.8" stroke="var(--mk-0E6BA8)" stroke-width="1.4"/><line x1="6" y1="6" x2="6" y2="2.6" stroke="var(--mk-0E6BA8)" stroke-width="1.6"/></svg>',
+  /* option C's proposal: a still hourglass in the session's grey */
+  x_hour: SVG + '<path d="M3 1.8h6M3 10.2h6M3.7 1.8C3.7 4.6 8.3 4.6 8.3 6S3.7 7.4 3.7 10.2M8.3 1.8C8.3 4.6 3.7 4.6 3.7 6s4.6 1.4 4.6 4.2" stroke="var(--ink-3)" stroke-width="1.3"/></svg>',
+};
+const ind = (k, size) => `<span class="ind" role="img" aria-hidden="true"${size ? ` style="font-size:${size}px"` : ""}>${M[k]}</span>`;
+const esc = s => String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
+/* ---------- the data: invented ---------- */
+const JOB = "Watch the staging deploy";
+const freeKids = [
+  { k: "sub", name: "Collect the merged changes", start: "9:58 AM", t: "10m 04s" },
+  { k: "shell", name: "Run the docs build", start: "10:01 AM", t: "7m 12s" },
+  { k: "mon", name: "Watch the link checker", start: "10:03 AM", t: "5m 30s" },
+];
+const blockedKids = () => [
+  { k: "sub", name: JOB, start: "10:02 AM", t: "6m 21s", wait: true, kids: [{ k: "mon", name: "Poll the deploy status", start: "10:02 AM", t: "6m 02s" }] },
+  { k: "shell", name: "Tail the server log", start: "10:00 AM", t: "8m 40s" },
+];
+
+/* ---------- sidebar ---------- */
+/* one sub-line (sidebar.js subLine); `wait` draws the proposal's pointer when the variant has it */
+function subLine(x, d, ptr) {
+  const mark = x.ended ? `${ind("done")}${ind("s_" + x.k)}` : ind("k_" + x.k);
+  return `<span class="r-agent kc-${x.k}${x.wait && ptr ? " x-wait" : ""}"${d ? ` style="--depth:${d}"` : ""}><i class="el"></i>${mark} <b class="kw">${esc(x.name)}</b></span>`;
+}
+const lines = (xs, ptr, d = 0) => xs.map(x => subLine(x, d, ptr) + lines(x.kids || [], ptr, d + 1)).join("");
+/* one row (sidebar.js rowHTML) */
+function row({ title, state = "grey", word, now, mark, kids = [], cur = false, ptr = false, one = false }) {
+  return `<button class="row" data-state="${state}" aria-current="${cur}"><span class="r-main"><span class="r-title">${esc(title)}</span><span class="r-state${one ? " x-one" : ""}">${word}</span>${now ? `<span class="r-now">${esc(now)}</span>` : ""}${lines(kids, ptr)}</span><span class="tg" aria-hidden="true"></span><span class="cap ct" aria-hidden="true"></span><span class="cap cb" aria-hidden="true"></span><span class="r-side">${ind(mark)}</span></button>`;
+}
+const side = rows => `<div class="sb-frame sb-sidec" data-f><aside class="side"><div class="side-head"><h1>Synopia</h1></div><div class="side-scroll"><section class="group tree others"><div class="th"><span class="g-name">Not in a group</span></div>${rows.join("")}</section></div></aside></div>`;
+
+const freeRow = (o = {}) => row({ title: "Release notes for 2.4", word: "Idle, 3 running in the background", now: "Drafting the notes outline", mark: "s_agent", kids: freeKids, ...o });
+const tidyRow = () => row({ title: "Tidy the settings screen", state: "amber", word: "Your turn, 12 min", now: "Settings sections regrouped", mark: "stopped" });
+/* the blocked session in each design: today, A words only, B words and pointer, C a mark in the box */
+function blockedRow(v, o = {}) {
+  const base = { title: "Preview deploy for demo-app", now: "Shipping the preview build", kids: blockedKids(), cur: true, one: true };
+  if (v === "today") return row({ ...base, one: false, word: "Idle, 2 running in the background", mark: "s_agent", ...o });
+  return row({ ...base, word: `Waiting on ${esc(JOB)}`, mark: v === "C" ? "x_hour" : "s_agent", ptr: v === "B", ...o });
+}
+
+/* ---------- the background panel (rail.js railHTML) ---------- */
+function card(x, ptr, words) {
+  const kw = { sub: "subagent", shell: "shell", mon: "monitor" }[x.k];
+  const when = x.wait && words ? "Claude waits on it" : `started ${x.start}`;
+  const body = x.ended
+    ? `<button class="card kc-${x.k} ended"><span class="pm">${ind("done")}${ind("s_" + x.k)}</span><span class="n">${esc(x.name)}</span><span class="m"><span class="kw">${kw}</span>, started ${x.start}</span><span class="d">${x.t}</span></button>`
+    : `<button class="card kc-${x.k}">${ind("k_" + x.k)}<span class="n">${esc(x.name)}</span><span class="m"><span class="kw">${kw}</span>, ${when}</span><span class="d">${x.t}</span></button>`;
+  return `<div class="kid${x.wait && ptr ? " x-wait" : ""}"><i class="tg">${x.wait && ptr ? '<i class="x-ah"></i>' : ""}</i>${body}${x.kids ? `<div class="kids">${x.kids.map(y => card(y, ptr, words)).join("")}</div>` : ""}</div>`;
+}
+function rail({ word = "Idle", mark = "s_agent", state = "amber", count, kids, ptr = false, words = false, past }) {
+  const n = count ?? kids.length;
+  return `<div class="sb-frame sb-railc" data-f><aside class="rail panel"><div class="now"><button class="main-row" data-state="${state}" aria-current="true">${ind(mark)}<b>Main conversation</b><span class="m">${n ? `${n} running in the background` : "Nothing running in the background"}</span><span class="w">${word}</span></button><div class="kids">${kids.map(x => card(x, ptr, words)).join("")}</div></div>
+    <div class="past"><h3>Past</h3>${(past || [["Build the preview image", "2m 40s", "s_shell"]]).map(([n, d, k]) => `<button class="pr"><span class="pm">${ind("done")}${ind(k)}</span><span class="n">${esc(n)}</span><span class="d">${d}</span></button>`).join("")}</div></aside></div>`;
+}
+const blockedRail = v => v === "today" ? rail({ kids: blockedKids() })
+  : rail({ word: "Waiting", mark: v === "C" ? "x_hour" : "s_agent", kids: blockedKids(), ptr: v === "B", words: true });
+
+/* ---------- the log (transcript.js) ---------- */
+const you = t => `<div class="prompt"><span class="g">❯</span><div class="md"><p>${t}</p></div></div>`;
+const claude = t => `<div class="ln claude"><span class="g">●</span><div class="md"><p>${t}</p></div></div>`;
+const fold = t => `<div class="ln tool"><span class="g">●</span><details class="fold"><summary><span class="name">${t}</span> <span class="hint">(click to expand)</span></summary></details></div>`;
+const worked = t => `<div class="ln doneln"><span class="g">${ind("s_agent")}</span><div>${t}</div></div>`;
+const logc = (html, cap) => `<div><div class="sb-frame sb-logc" data-f><div class="thread panel"><div class="log"><div class="log-inner">${html}</div></div></div></div>${cap ? `<p class="sb-cap">${cap}</p>` : ""}</div>`;
+
+const BLOCKED_REPLY = (hl = x => x) => `The preview build is pushed. ${hl("The agent checks the deploy every minute.")} When the preview is up I'll pass on its start message and run the smoke tests.`;
+const FREE_REPLY = (hl = x => x) => `Started the docs build in the background. Meanwhile, here's the outline; tell me what to cut. ${hl("I'll tell you when the docs build finishes.")}`;
+const hi = s => `<mark class="sb-hi">${s}</mark>`;
+
+/* ---------- sections ---------- */
+const $ = id => document.getElementById(id);
+const opt = (name, rec, line, body) => `<figure class="sb-opt${rec ? " sb-rec" : ""}"><header><b>${name} ${rec ? '<span class="sb-rtag">Recommended</span>' : '<span class="sb-ntag">Not recommended</span>'}</b>${line}</header><div class="sb-stack">${body}</div></figure>`;
+const state = (n, doo, body, see) => `<figure class="sb-state"><p class="sb-do"><i>${n}</i>${doo}</p><div class="sb-stack">${body}</div><p class="sb-see">${see}</p></figure>`;
+
+$("pic").innerHTML = side([freeRow(), blockedRow("B"), tidyRow()]) + blockedRail("B");
+$("today-f").innerHTML = side([freeRow(), blockedRow("today"), tidyRow()]) + blockedRail("today");
+
+const rowsFor = (blocked, free) => side([row({ title: "Release notes for 2.4", word: free, now: "Drafting the notes outline", mark: "s_agent", kids: freeKids.map(x => ({ ...x, wait: free.startsWith("Waiting") && x.k === "shell" })), one: true, ptr: true }), blocked]);
+const waitingBlocked = blockedRow("B");
+const idleBlocked = blockedRow("today");
+$("know-o").innerHTML = [
+  opt("A. Claude calls a tool", true, "Wins because the row follows one visible step Claude took, and a miss looks exactly like today.",
+    logc(you("Ship the preview and tell me when it's up") + fold("Ran 1 Bash command, started 1 subagent, waits on 1 job") + claude(BLOCKED_REPLY()) + worked("Worked for 2m 10s"), "The blocked session. The last step, expanded, reads <code>Wait on(Watch the staging deploy)</code>. In the free session Claude makes no such call.")
+    + rowsFor(waitingBlocked, "Idle, 3 running in the background")),
+  opt("B. A model reads the last reply", false, "Loses because the row can flip 1 to 3 s after the turn, differ on a rerun, and gives no trace when wrong: the open-items failure again.",
+    logc(you("Ship the preview and tell me when it's up") + fold("Ran 1 Bash command, started 1 subagent") + claude(BLOCKED_REPLY(hi)) + worked("Worked for 2m 10s"), "After the turn, a small model call gets this reply and the job list and answers which job, if any, Claude waits on.")
+    + rowsFor(waitingBlocked, "Waiting on Run the docs build") + `<p class="sb-cap">Shown: the free reply's "I'll tell you when the docs build finishes" read as a wait, which a model can do on some runs and not others.</p>`),
+  opt("C. A rule, no model", false, "Loses because it misses the user's own blocked reply and marks the free one: the rule is fixed, but you can't see it.",
+    logc(you("Ship the preview and tell me when it's up") + fold("Ran 1 Bash command, started 1 subagent") + claude(BLOCKED_REPLY()) + worked("Worked for 2m 10s"), "The rule: the turn ended while a job it started still runs, and the reply names that job or says \"when it\", \"once\", \"wait\". This reply says \"the agent\" and \"when the preview\": no job name, so no match.")
+    + logc(claude(FREE_REPLY(hi)), "The free session's reply names the docs build and says \"when\": a match.")
+    + rowsFor(idleBlocked, "Waiting on Run the docs build")),
+].join("");
+
+$("look-o").innerHTML = [
+  opt("A. Words only", false, "Loses because with several moving lines you match the name in the state line to a sub-line by reading both.",
+    side([freeRow(), blockedRow("A"), tidyRow()]) + blockedRail("A")),
+  opt("B. Words and a pointer", true, "Wins because the state line says what it waits on, and the arrowhead shows which moving line that is, by shape.",
+    side([freeRow(), blockedRow("B"), tidyRow()]) + blockedRail("B")),
+  opt("C. Words and an hourglass mark", false, "Loses because the box gains a new mark to learn, the hourglass blurs at 11px, and it still doesn't say which line.",
+    side([freeRow(), blockedRow("C"), tidyRow()]) + blockedRail("C")),
+].join("");
+
+/* the flow */
+const done = { k: "sub", name: JOB, start: "10:02 AM", t: "12m 05s", ended: true, kids: [{ k: "mon", name: "Poll the deploy status", start: "10:02 AM", t: "11m 50s", ended: true }] };
+const tail = { k: "shell", name: "Tail the server log", start: "10:00 AM", t: "14m 20s" };
+$("flow-s").innerHTML = [
+  state(1, "Claude ends its turn with <code>Wait on(Watch the staging deploy)</code>, 10:08 AM.",
+    side([blockedRow("B")]) + blockedRail("B"),
+    "The row reads \"Waiting on Watch the staging deploy\"; the arrowhead marks its line. You can switch to another session; this one tells you it isn't your turn yet."),
+  state(2, "The subagent reports, 10:14 AM. Its report starts Claude's next turn.",
+    side([row({ title: "Preview deploy for demo-app", state: "green", word: "Thinking", now: "Shipping the preview build", mark: "work", kids: [done, tail], cur: true })])
+    + rail({ word: "Thinking", mark: "work", state: "green", count: 1, kids: [done, tail] }),
+    "The wait is over: the turning arc and \"Thinking\". The finished subagent keeps its card for 5 s with the done mark, then moves to Past."),
+  state(3, "Claude passes on the start message and ends its turn, 10:15 AM.",
+    side([row({ title: "Preview deploy for demo-app", word: "Idle, 1 running in the background", now: "Preview up, smoke tests passed", mark: "s_agent", kids: [tail], cur: true })])
+    + rail({ kids: [tail], past: [[JOB, "12m 05s", "s_sub"], ["Build the preview image", "2m 40s", "s_shell"]] }),
+    "Only the log tail runs, and Claude didn't name it, so the row is Idle as today. Your turn comes once the last job ends."),
+].join("");
+
+/* marks preview: the waited line next to a plain one, at size and enlarged */
+const ml = (wait, k = "sub", name = JOB) => `<aside class="side"><span class="r-agent kc-${k}${wait ? " x-wait" : ""}" style="padding:2px 8px"><i class="el"></i>${ind("k_" + k)} <b class="kw">${name}</b></span></aside>`;
+const marks = () => [
+  `<figure>${ml(true)}${ml(false, "shell", "Tail the server log")}<figcaption>Waited line, plain line</figcaption></figure>`,
+  `<figure><span style="display:inline-flex;align-items:end;gap:0;transform:scale(4);transform-origin:center;margin:30px 0 26px"><aside class="side" style="background:none;width:auto"><span class="r-agent kc-sub x-wait"><i class="el"></i>${ind("k_sub")}</span></aside></span><figcaption>The pointer, 4 times</figcaption></figure>`,
+  `<figure>${ind("s_agent", 44)}<figcaption>Row and card mark, still (B)</figcaption></figure>`,
+  `<figure>${ind("x_hour", 44)}<figcaption>Option C's hourglass, still</figcaption></figure>`,
+].join("");
+$("marks-c").innerHTML = marks();
+$("marks-g").innerHTML = marks();
+
+/* light and dark, pinned */
+$("dark-f").innerHTML = [["light", "Light"], ["dark", "Dark"]].map(([t, n]) =>
+  `<div><div class="sb-pair">${(side([freeRow(), blockedRow("B")]) + blockedRail("B")).replace(/data-f/g, `data-pin="${t}"`)}</div><p class="sb-cap">${n}</p></div>`).join("");
+
+/* edge cases */
+const two = [{ k: "sub", name: JOB, start: "10:02 AM", t: "6m 21s", wait: true }, { k: "shell", name: "Seed the preview database with fixtures", start: "10:04 AM", t: "4m 10s", wait: true }];
+$("edges-s").innerHTML = [
+  state("a", "Claude waits, but you have a question. You send \"Is the build cached?\"",
+    side([row({ title: "Preview deploy for demo-app", state: "green", word: "Thinking", now: "Shipping the preview build", mark: "work", kids: blockedKids().map(x => ({ ...x, wait: false })), cur: true })]),
+    "Your message starts a turn, so the wait clears and the pointer goes. If Claude still waits after answering, it calls the tool again and the row reads Waiting again."),
+  state("b", "You stop \"Watch the staging deploy\" from its view.",
+    side([row({ title: "Preview deploy for demo-app", word: "Idle, 1 running in the background", now: "Shipping the preview build", mark: "s_agent", kids: [{ k: "shell", name: "Tail the server log" }], cur: true })]),
+    "A stopped job sends no report, so no turn starts: the wait clears at once and the row reads Idle by today's rule. You can send the next step yourself."),
+  state("c", "Claude waited but didn't call the tool.",
+    side([blockedRow("today")]),
+    "The row reads as today: \"Idle, 2 running in the background\". A miss costs nothing new; the reply in the log still says it."),
+  state("d", "Claude waits on two jobs, one with a long name.",
+    side([row({ title: "Preview deploy for demo-app", word: `Waiting on ${JOB} and 1 more`, now: "Shipping the preview build", mark: "s_agent", kids: two, cur: true, ptr: true, one: true })]),
+    "The state line names the first and cuts at the edge; both waited lines carry the arrowhead, so the cut name is still on screen below."),
+  state("e", "Claude names a job that already ended.",
+    logc(fold("Ran 1 Bash command, waits on 1 job") + `<div class="res failed"><span></span><span>Wait on(Build the preview image): that job isn't running; it ended at 10:01 AM.</span></div>` + claude("The image is already built, so nothing to wait on. Running the smoke tests now.")),
+    "The tool refuses, the step shows why in red, and nothing changes on the row. Claude reads the refusal and goes on."),
+  state("f", "The session runs in a terminal, not in Synopia.",
+    side([row({ title: "Preview deploy for demo-app", word: "Idle, 2 running in the background", now: "Shipping the preview build", mark: "s_agent", kids: blockedKids() })]),
+    "A terminal session has no <code>synopia</code> tools, so it never reads Waiting. Its row reads as today."),
+].join("");
+
+/* ---------- theme, motion, height ---------- */
+const root = document.documentElement, tb = $("sb-theme"), mb = $("sb-motion");
+let picked = new URLSearchParams(location.search).get("theme");
+const mq = matchMedia("(prefers-color-scheme: dark)");
+function apply() {
+  const dark = picked ? picked === "dark" : mq.matches;
+  root.dataset.theme = dark ? "dark" : "light";
+  tb.textContent = dark ? "Light mode" : "Dark mode";
+  document.querySelectorAll("[data-f]").forEach(f => f.classList.toggle("sb-dark", dark));
+  document.querySelectorAll('[data-pin="dark"]').forEach(f => f.classList.add("sb-dark"));
+  document.querySelectorAll('[data-pin]').forEach(f => f.classList.add("sb-frame"));
+}
+mq.addEventListener("change", apply);
+tb.onclick = () => { picked = root.dataset.theme === "dark" ? "light" : "dark"; apply(); };
+mb.onclick = () => { const on = document.body.classList.toggle("sb-reduced"); mb.textContent = on ? "Show motion" : "Preview reduced motion"; };
+apply();
+const mark = () => { root.dataset.h = root.scrollHeight; };
+document.fonts.ready.then(mark); addEventListener("load", mark); mark();
+</script>
+</body>
+</html>
