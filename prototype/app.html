@@ -351,6 +351,11 @@
   .g-input { font: inherit; font-weight: 700; font-size: 12px; width: 100%; border: 1px solid var(--link); border-radius: 3.5px; padding: 1px 4.5px; background: var(--panel); }
   .g-empty { margin: 0 12.5px; padding: 7px 9px; border: 1px dashed var(--line); border-radius: 5.5px; font-size: 11px; color: var(--faint); }
   body:not(.is-dragging) .g-empty { display: none; }
+  /* the gap between groups while a session is dragged: drop there for a new group of it alone (R4.5, 2026-12-01) */
+  .g-gap { box-sizing: border-box; height: 32px; margin: 12px 12.5px 0 12px; padding: 0 9px; display: flex; align-items: center; overflow: hidden;
+    border: 1px dashed var(--line); border-radius: 5.5px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+  body:not(.drop-gaps) .g-gap { display: none; }
+  .g-gap.drop-gap { background: #DDF4FF; box-shadow: inset 0 0 0 2px #54AEFF; border-color: transparent; color: var(--link); }
 
   /* ---------- status vocabulary from status-storyboard.html (recommended options) ---------- */
   :root { --fork: #8250DF; }
@@ -602,6 +607,8 @@
   .side .row.drop-merge { background: #1C2D41; box-shadow: inset 0 0 0 2px #58A6FF; }
   .side .merge-hint { background: #1C2D41; color: #58A6FF; border-color: #58A6FF; }
   .side .g-empty { border-color: #545D68; color: #9198A1; }
+  .side .g-gap { border-color: #545D68; color: #9198A1; }
+  .side .g-gap.drop-gap { background: #1C2D41; box-shadow: inset 0 0 0 2px #58A6FF; border-color: transparent; color: #58A6FF; }
   .side .g-input { color: var(--ink); }
 
   /* the open row as a tab: rounded on the left, curving into the canvas on the right */
@@ -997,8 +1004,11 @@ function renderSide() {
   const c = st => data.filter(s => stateOf(s) === st).length;
   const byId = id => data.find(s => s.id === id);
   KEYS = [...layout.groups.flatMap(g => g.ids), ...layout.others];
+  /* the gaps between groups and after the last: drop targets only while dragging (R4.5, 2026-12-01) */
+  const gap = before => `<div class="g-gap" data-gap="${before}" aria-hidden="true">New group</div>`;
   let html = "";
-  for (const g of layout.groups) {
+  for (const [i, g] of layout.groups.entries()) {
+    if (i) html += gap(g.id);
     const ss = g.ids.map(byId).filter(Boolean);
     const n = st => ss.filter(x => stateOf(x) === st).length;
     const agg = n("red") ? "pause" : n("green") ? "work" : "stopped";
@@ -1010,7 +1020,7 @@ function renderSide() {
       ${g.ids.map(id => rowHTML(byId(id))).join("")}
     </section>`;
   }
-  if (layout.groups.length || layout.others.length) html += `<section class="group tree others" data-group="others"><div class="th"><span class="g-name">Not in a group</span></div>
+  if (layout.groups.length || layout.others.length) html += gap("") + `<section class="group tree others" data-group="others"><div class="th"><span class="g-name">Not in a group</span></div>
     ${layout.others.length ? layout.others.map(id => rowHTML(byId(id))).join("") : `<div class="g-empty" data-drop-group="others">Drop a session here to take it out of its group</div>`}</section>`;
   const el = document.getElementById("groups"); el.innerHTML = html;
   el.querySelectorAll(".row").forEach(b => { b.onclick = () => { current = b.dataset.id; view = null; renderAll(); }; });
@@ -1025,12 +1035,21 @@ function renderSide() {
 }
 
 /* drag and drop with pointer events (native drag is unreliable on buttons):
-   edges insert (blue line), the middle of a lone session makes a group, headers take it in */
+   edges insert (blue line), the middle of a lone session makes a group, headers take it in,
+   a gap between groups makes a group of it alone (2026-12-01) */
 let dragId = null, drag = null, suppressClick = false;
-function clearDrop() { document.querySelectorAll(".drop-before,.drop-after,.drop-merge,.drop-into").forEach(e => e.classList.remove("drop-before", "drop-after", "drop-merge", "drop-into")); }
+function clearDrop() { document.querySelectorAll(".drop-before,.drop-after,.drop-merge,.drop-into,.drop-gap").forEach(e => e.classList.remove("drop-before", "drop-after", "drop-merge", "drop-into", "drop-gap")); }
+/* the gaps between groups open while dragging, height first then the outline, as the sub-lines' tween; not for a session alone in its group */
+function openGaps() {
+  const g = layout.groups.find(x => x.ids.includes(dragId)); if (g && g.ids.length === 1) return;
+  document.body.classList.add("drop-gaps");
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  document.querySelectorAll("#groups .g-gap").forEach(e => e.animate([{ height: "0px", marginTop: "-2px", opacity: 0, easing: "ease-in-out" }, { height: "32px", marginTop: "12px", opacity: 0, offset: .5 }, { height: "32px", marginTop: "12px", opacity: 1 }], { duration: 300 }));
+}
 function dropTarget(x, y) {
   const hit = document.elementFromPoint(x, y); if (!hit) return null;
-  const row = hit.closest("#groups .row"), head = hit.closest("#groups [data-drop-group]");
+  const row = hit.closest("#groups .row"), head = hit.closest("#groups [data-drop-group]"), gap = hit.closest("#groups .g-gap");
+  if (gap && document.body.classList.contains("drop-gaps")) return { kind: "gap", el: gap, before: gap.dataset.gap };
   if (row && row.dataset.id !== dragId) {
     const r = row.getBoundingClientRect(), f = (y - r.top) / r.height;
     const inGroup = !layout.others.includes(row.dataset.id);
@@ -1048,6 +1067,10 @@ function applyDrop(t) {
     const i = layout.others.indexOf(t.id);
     const g = { id: "g" + Date.now().toString(36), name: "New group", proc: "", ids: [t.id, id] };
     layout.others.splice(i, 1); layout.groups.push(g); renaming = g.id;
+  } else if (t.kind === "gap") { // a group of this session alone, named after it (Esc keeps the name)
+    const g = { id: "g" + Date.now().toString(36), name: data.find(s => s.id === id)?.title || "New group", proc: "", ids: [id] };
+    const at = t.before ? layout.groups.findIndex(x => x.id === t.before) : -1;
+    layout.groups.splice(at === -1 ? layout.groups.length : at, 0, g); renaming = g.id;
   } else { const list = listOf(t.id); list.splice(list.indexOf(t.id) + (t.kind === "before" ? 0 : 1), 0, id); }
   layout.groups = layout.groups.filter(g => g.ids.length);
   saveLayout(); renderSide();
@@ -1067,11 +1090,12 @@ window.addEventListener("pointermove", e => {
     Object.assign(ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
     document.body.appendChild(ghost); drag.ghost = ghost; drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
     drag.row.classList.add("dragging"); document.body.classList.add("is-dragging");
+    openGaps();
   }
   e.preventDefault();
   drag.ghost.style.left = e.clientX - drag.dx + 14 + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
   clearDrop(); const t = dropTarget(e.clientX, e.clientY);
-  if (t) t.el.classList.add({ before: "drop-before", after: "drop-after", merge: "drop-merge", into: "drop-into" }[t.kind]);
+  if (t) t.el.classList.add({ before: "drop-before", after: "drop-after", merge: "drop-merge", into: "drop-into", gap: "drop-gap" }[t.kind]);
   const sc = document.querySelector(".side-scroll"), sr = sc.getBoundingClientRect();
   if (e.clientY < sr.top + 30) sc.scrollTop -= 8; else if (e.clientY > sr.bottom - 30) sc.scrollTop += 8;
 });
@@ -1080,7 +1104,7 @@ function endDrag(e, cancel) {
   const d = drag; drag = null;
   if (d.started) {
     const t = cancel ? null : dropTarget(e.clientX, e.clientY);
-    d.ghost.remove(); clearDrop(); d.row.classList.remove("dragging"); document.body.classList.remove("is-dragging");
+    d.ghost.remove(); clearDrop(); d.row.classList.remove("dragging"); document.body.classList.remove("is-dragging", "drop-gaps");
     suppressClick = true; setTimeout(() => suppressClick = false, 0);
     if (t) applyDrop(t);
     dragId = null;

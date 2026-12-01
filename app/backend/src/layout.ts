@@ -1,6 +1,6 @@
 // The sidebar's layout (FR-SIDE-03..05): groups and the order inside them, the user's own (no
 // sorting). This module is its only writer. The page sends intents (`moveSession`, `newGroup`,
-// `renameGroup`, router.ts resolves their ids first, so a late one with an old id still lands); the
+// `ownGroup`, `renameGroup`, router.ts resolves their ids first, so a late one with an old id still lands); the
 // open list adds and renames ids (sessions.ts); a session another one started goes right under it
 // (`placeUnder`, agent-tools.ts); every change goes whole to every page as `layout`.
 // A closed session keeps its place, hidden, so reopening it puts it back where it was. A rename
@@ -100,6 +100,18 @@ export function newGroup(layout: Layout, id: string, onto: string, group: string
   return dropEmpty(out);
 }
 
+// A new group of `id` alone (a drop in the gap between groups, R4.5, 2026-12-01), before the group `before`
+// or last among the groups. `id` leaves its place; a group it empties goes.
+export function ownGroup(layout: Layout, id: string, group: string, name = NEW_GROUP, before?: string): Layout | string {
+  if (!GROUP_ID.test(group) || group === OTHERS || layout.groups.some((g) => g.id === group)) return 'That group id is taken.';
+  if (!listOf(layout, id)) return "That session isn't in the sidebar any more.";
+  const out = without(layout, id);
+  const at = before === undefined ? out.groups.length : out.groups.findIndex((g) => g.id === before);
+  if (at === -1) return 'That group is gone.';
+  out.groups.splice(at, 0, { id: group, name: name.trim().slice(0, NAME_MAX) || NEW_GROUP, ids: [id] });
+  return dropEmpty(out);
+}
+
 export function renameGroup(layout: Layout, group: string, name: string): Layout | string {
   const n = name.trim().slice(0, NAME_MAX);
   if (!n) return 'A group needs a name.';
@@ -158,6 +170,11 @@ export class Layouts {
   newGroup(id: string, onto: string, group: string, name?: string): Result {
     if (!this.placed(id) || !this.placed(onto)) return { ok: false, error: "That session isn't open any more." };
     return this.apply(newGroup(this.get(), id, onto, group, name));
+  }
+
+  ownGroup(id: string, group: string, name?: string, before?: string): Result {
+    if (!this.placed(id)) return { ok: false, error: "That session isn't open any more." };
+    return this.apply(ownGroup(this.get(), id, group, name, before));
   }
 
   renameGroup(group: string, name: string): Result {

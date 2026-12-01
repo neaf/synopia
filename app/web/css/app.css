@@ -588,6 +588,11 @@ body.is-dragging, body.is-dragging * { user-select: none; cursor: grabbing !impo
 .g-input { font: inherit; font-weight: 700; font-size: 12px; width: 100%; border: 1px solid var(--link); border-radius: 3.5px; padding: 1px 4.5px; background: var(--panel); }
 .g-empty { margin: 0 12.5px; padding: 7px 9px; border: 1px dashed var(--line); border-radius: 5.5px; font-size: 11px; color: var(--faint); }
 body:not(.is-dragging) .g-empty { display: none; }
+/* the gap between groups while a session is dragged (dnd.js): drop there for a new group of it alone (R4.5) */
+.g-gap { box-sizing: border-box; height: 32px; margin: 12px 12.5px 0 12px; padding: 0 9px; display: flex; align-items: center; overflow: hidden;
+  border: 1px dashed var(--line); border-radius: 5.5px; font-size: 11px; color: var(--faint); white-space: nowrap; }
+body:not(.drop-gaps) .g-gap { display: none; }
+.g-gap.drop-gap { background: #DDF4FF; box-shadow: inset 0 0 0 2px #54AEFF; border-color: transparent; color: var(--link); }
 
 /* ---------- marks (marks.js): a 1em box, every part in em so the 64px view is the 12px mark enlarged ---------- */
 @keyframes spinback { to { transform: rotate(-360deg); } }
@@ -793,6 +798,8 @@ body:not(.is-dragging) .g-empty { display: none; }
 .side .row.drop-merge { background: #1C2D41; box-shadow: inset 0 0 0 2px #58A6FF; }
 .side .merge-hint { background: #1C2D41; color: #58A6FF; border-color: #58A6FF; }
 .side .g-empty { border-color: #545D68; color: #9198A1; }
+.side .g-gap { border-color: #545D68; color: #9198A1; }
+.side .g-gap.drop-gap { background: #1C2D41; box-shadow: inset 0 0 0 2px #58A6FF; border-color: transparent; color: #58A6FF; }
 .side .g-input { color: var(--ink); }
 
 /* the open row as a tab: rounded on the left, curving into the canvas on the right */

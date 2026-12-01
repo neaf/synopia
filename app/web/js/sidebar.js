@@ -1,6 +1,6 @@
 /* Sidebar: the session rows and the groups tree (requirements R4). The backend owns the layout
    (backend layout.ts): the page draws the one it got (state.js store.layout) and sends intents, as acked
-   actions: `moveSession` and `newGroup` from a drop (dnd.js), `renameGroup` from the name field. Nothing
+   actions: `moveSession`, `newGroup` and `ownGroup` from a drop (dnd.js), `renameGroup` from the name field. Nothing
    here changes the layout itself, so a refused or unsent intent leaves the sidebar as the backend has it. */
 import { store, data, current, select, agentsOf, nowish } from "./state.js";
 import { esc, live, age, until } from "./format.js";
@@ -69,6 +69,10 @@ export const cmdTimer = c => live(new Date(c.since).toISOString(), nowish - c.si
 const layout = () => store.layout || { groups: [], others: [] };
 /* whether the session is under Not in a group (a drop on its middle makes a new group, dnd.js) */
 export const inOthers = id => layout().others.includes(id);
+/* whether the session is already alone in its group (the gaps between groups offer it nothing, dnd.js) */
+export const aloneInGroup = id => { const g = layout().groups.find(x => x.ids.includes(id)); return !!g && g.ids.filter(x => store.sessions.has(x)).length === 1; };
+/* the session's title (a drop in a gap names its new group after it, dnd.js) */
+export const titleOf = id => store.sessions.get(id)?.title || "";
 let renaming = null; // the group whose name field is open
 /* opens the name field of a group, now or once the backend's layout has it (a new group, dnd.js) */
 export function startRename(group) { renaming = group; }
@@ -89,8 +93,12 @@ export function renderSide() {
   const others = [...shown(l.others), ...data.map(s => s.id).filter(id => !placed.has(id))];
   KEYS = [...groups.flatMap(g => g.ids), ...others];
   const typing = document.getElementById("g-input"), typed = typing && typing.dataset.group === renaming ? typing.value : null;
+  /* the gap before a group (after the first) and after the last group: a drop target only while a session is
+     dragged (dnd.js), a new group of that session alone there (R4.5, 2026-12-01) */
+  const gap = before => `<div class="g-gap" data-gap="${esc(before)}" aria-hidden="true">New group</div>`;
   let html = "";
-  for (const g of groups) {
+  for (const [i, g] of groups.entries()) {
+    if (i) html += gap(g.id);
     html += `<section class="group tree" data-group="${esc(g.id)}">
       <div class="th">
         ${renaming === g.id ? `<input class="g-input" id="g-input" data-group="${esc(g.id)}" value="${esc(g.name)}" aria-label="Group name">` : `<span class="g-name" title="Double-click to rename">${esc(g.name)}</span>`}
@@ -98,7 +106,7 @@ export function renderSide() {
       ${g.ids.map(id => rowHTML(byId(id))).join("")}
     </section>`;
   }
-  if (groups.length || others.length) html += `<section class="group tree others" data-group="others"><div class="th"><span class="g-name">Not in a group</span></div>
+  if (groups.length || others.length) html += gap("") + `<section class="group tree others" data-group="others"><div class="th"><span class="g-name">Not in a group</span></div>
     ${others.length ? others.map(id => rowHTML(byId(id))).join("") : `<div class="g-empty" data-drop-group="others">Drop a session here to take it out of its group</div>`}</section>`;
   const el = document.getElementById("groups"), before = lineSnap(el); el.innerHTML = html;
   tweenLines(el, before);

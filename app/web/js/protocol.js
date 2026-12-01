@@ -52,9 +52,11 @@ export const PAGE = {
   setModel: { id: "str?", sid: "str", model: "str", effort: "str?" },
   reviewed: { id: "str?", agentId: "str" },
   /* the sidebar's layout, which the backend owns (layout.ts): a session moves before or after another, or last
-     into a group ("others" is Not in a group); a new group of a session not in a group and the one dropped on it */
+     into a group ("others" is Not in a group); a new group of a session not in a group and the one dropped on it;
+     a new group of one session alone, before the group `before` or last (a drop in the gap between groups) */
   moveSession: { id: "str?", sid: "str", before: "str?", after: "str?", group: "str?" },
   newGroup: { id: "str?", sid: "str", onto: "str", group: "str", name: "str?" },
+  ownGroup: { id: "str?", sid: "str", group: "str", name: "str?", before: "str?" },
   renameGroup: { id: "str?", group: "str", name: "str" },
   /* /mcp (R5.15): one server's action: login, logout, reconnect, enable, disable, or cancel (kills a running sign-in) (mcp.ts); its outcome comes as `mcp` */
   mcpAction: { id: "str?", sid: "str", name: "str", action: "str" },
@@ -84,7 +86,7 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 export const MAX_TOTAL_IMAGE_BYTES = 20 * 1024 * 1024;
 
 /* the page's frames that are actions: the router acks each one that has an id */
-export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask", "detachedStop", "harness"]);
+export const ACTIONS = new Set(["send", "bang", "answer", "interrupt", "background", "sendNow", "close", "newSession", "continueSession", "openSession", "cancelTakeover", "setModel", "reviewed", "moveSession", "newGroup", "ownGroup", "renameGroup", "mcpAction", "credsSave", "credsCancel", "bangStop", "stopTask", "detachedStop", "harness"]);
 
 /* backend to page */
 export const SERVER = {

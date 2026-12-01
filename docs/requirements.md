@@ -137,10 +137,11 @@ These requirements come from a day of prototyping against the user's real sessio
   - Dropping near the top or bottom edge of a row inserts there; a blue line with a dot shows the spot.
   - Dropping on the middle of a session that's not in a group makes a new group of the two ("+ New group"); the name field opens.
   - Dropping on the middle of a session in a group inserts next to it.
+  - While a session is dragged, the gaps between groups open (2026-12-01, the user: "I'd like an easy way to group one session. I'd be ok with New empty group and then moving. Or when you drop in the groups area but not within an actual group."): between one group's last row and the next group's heading, and after the last group, above "Not in a group". Each opens to about a row's height with the layout tween (R8.1) and shows a dashed 1px outline reading "New group". Dropping there makes a new group of that session alone, at that place, and opens its name field on the session's title; Esc keeps the title as the name. A session in a group can be dropped there too, which moves it out into its own group. A session already alone in its group opens no gap. The gaps sit only between groups, so they never compete with a row's insert line. (The other way the user offered, an empty "New group" to fill after, was not built: drag and drop stays the one way to arrange, and a group is never empty.)
   - When "Not in a group" is empty, a dashed placeholder is the only drop target there.
   - Group headings are not drop targets.
 - R4.6 The dragged copy follows the pointer at 50% opacity, offset 14px to the right, so the target stays visible.
-- R4.7 Double-click a group name to rename it. Empty groups disappear. Rows keep the user's order, with no automatic sorting by state.
+- R4.7 Double-click a group name to rename it. Empty groups disappear, also the one a session left for its own group (R4.5, 2026-12-01). Rows keep the user's order, with no automatic sorting by state.
 - R4.8 Claude may suggest the first grouping, from shared rare references: the same Notion plan doc, Linear project, GitHub label or worktree. A worktree is a signal, not the rule. From then on the user's layout is authoritative and persists. Experimental, not built; the rationale is in Design notes (section 16).
 - R4.9 Rejected:
   - "Why grouped" explanations: magic must be dependable or adjustable, not explained.

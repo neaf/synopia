@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../src/store.ts';
 import type { OpenEntry } from '../src/store.ts';
-import { Layouts, cleanLayout, moveSession, newGroup, reconcile, renameGroup, renameId } from '../src/layout.ts';
+import { Layouts, cleanLayout, moveSession, newGroup, ownGroup, reconcile, renameGroup, renameId } from '../src/layout.ts';
 import type { Layout } from '../src/layout.ts';
 import { Router } from '../src/router.ts';
 import type { RouterOptions } from '../src/router.ts';
@@ -81,6 +81,19 @@ test('newGroup: a session not in a group and the one dropped on it, last among t
   assert.equal(typeof newGroup(l, 'c', 'b', 'others'), 'string');
   assert.equal(typeof newGroup(l, 'c', 'b', 'a b'), 'string', 'not an id');
   assert.equal(typeof newGroup(l, 'b', 'b', 'g2'), 'string', 'onto itself');
+});
+
+test('ownGroup: one session alone in a new group, before a group or last; a group it empties goes', () => {
+  const l: Layout = { groups: [work('a', 'b'), { id: 'g2', name: 'Two', ids: ['e'] }], others: ['c', 'd'] };
+  const own = (ids: string[]) => ({ id: 'g3', name: 'Demo', ids });
+  assert.deepEqual(ownGroup(l, 'c', 'g3', ' Demo '), { groups: [work('a', 'b'), { id: 'g2', name: 'Two', ids: ['e'] }, own(['c'])], others: ['d'] }, 'last');
+  assert.deepEqual(ownGroup(l, 'a', 'g3', 'Demo', 'g2'), { groups: [work('b'), own(['a']), { id: 'g2', name: 'Two', ids: ['e'] }], others: ['c', 'd'] }, 'out of its group, before g2');
+  assert.deepEqual(ownGroup(l, 'e', 'g3', 'Demo', 'g1'), { groups: [own(['e']), work('a', 'b')], others: ['c', 'd'] }, 'the group it left empty goes');
+  assert.equal((ownGroup(l, 'c', 'g3', '  ') as Layout).groups.at(-1)?.name, 'New group', 'no name: New group');
+  assert.equal(typeof ownGroup(l, 'c', 'g1'), 'string', 'a group id that is taken');
+  assert.equal(typeof ownGroup(l, 'c', 'others'), 'string');
+  assert.equal(typeof ownGroup(l, 'c', 'g3', 'Demo', 'g9'), 'string', 'before a group that is gone');
+  assert.equal(typeof ownGroup(l, 'zz', 'g3'), 'string', 'a session not in the sidebar');
 });
 
 test('renameGroup: trimmed; an empty name or a gone group is refused', () => {
