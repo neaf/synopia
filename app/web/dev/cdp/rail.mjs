@@ -438,12 +438,13 @@ await shot('rail-noword');
 await ev(`document.querySelector('[data-back]')?.click()`);
 
 // ---------- who started a run, by its sign on the card (R7.1, 2026-11-26) ----------
-// your `!` runs (one running, one ended) and the folder's credential refresh waiting for input, put in as the backend
+// your `!` runs (one running, one waiting for input, one ended) and the folder's credential refresh waiting for input, put in as the backend
 // sends them, beside Claude's background shell; the card shows from its cardAt (3 s after the start, or when it waits)
 {
   const now = Date.now(), sid = await ev(`__synopia.current()`);
   const bangs = [
     { id: 'who-run', cmd: 'bin/rspec', at: now - 62000, end: null, running: true, exit: null, interrupted: false, waiting: false, quiet: false, cardAt: now - 59000 },
+    { id: 'who-wait', cmd: 'bin/console', at: now - 50000, end: null, running: true, exit: null, interrupted: false, waiting: true, quiet: false, cardAt: now - 49000 },
     { id: 'who-soon', cmd: 'git status', at: now - 1000, end: null, running: true, exit: null, interrupted: false, waiting: false, quiet: false, cardAt: now + 2000 },
     { id: 'who-done', cmd: 'npm run build', at: now - 90000, end: now - 40000, running: false, exit: 0, interrupted: false, waiting: false, quiet: false, cardAt: now - 87000 },
     { id: 'who-instant', cmd: 'open .', at: now - 30000, end: now - 29800, running: false, exit: 0, interrupted: false, waiting: false, quiet: false, cardAt: null },
@@ -451,11 +452,12 @@ await ev(`document.querySelector('[data-back]')?.click()`);
   await ev(`__synopia.inject({ t: 'session', id: '${sid}', bangs: ${JSON.stringify(bangs)} })`);
   await ev(`__synopia.inject({ t: 'creds', root: '/tmp/fixture', sids: ['${sid}'], phase: 'running', command: 'bin/aws-login', output: 'Signed in in the browser.\\nEnter the MFA code for demo-admin: ', error: '', at: ${now - 20000}, waiting: true, quiet: false, cardAt: ${now - 19000} })`);
   await ev(`__synopia.render('rail')`);
-  const cards = await ev(`(() => { const one = id => { const r = document.querySelector('.rail [data-bg="' + id + '"]'); if (!r) return null; const w = r.querySelector('.n .who'); return { now: !!r.closest('.now'), past: r.classList.contains('pr'), who: w ? (w.classList.contains('lock') ? 'lock' : w.textContent) : '', lockMark: !!w?.querySelector('.lock'), color: w ? getComputedStyle(w).color : '', name: r.querySelector('.n').textContent, m: r.querySelector('.m')?.textContent || '', waits: r.classList.contains('waits'), pause: !!r.querySelector(':scope > .ind .bars') }; };
+  const cards = await ev(`(() => { const one = id => { const r = document.querySelector('.rail [data-bg="' + id + '"]'); if (!r) return null; const w = r.querySelector('.n .who'); return { now: !!r.closest('.now'), past: r.classList.contains('pr'), who: w ? (w.classList.contains('lock') ? 'lock' : w.textContent) : '', lockMark: !!w?.querySelector('.lock'), color: w ? getComputedStyle(w).color : '', name: r.querySelector('.n').textContent, m: r.querySelector('.m')?.textContent || '', waits: r.classList.contains('waits'), pause: !!r.querySelector(':scope > .ind .bars'), still: r.querySelector(':scope > .ind')?.className.trim() === 'ind' }; };
     const claude = document.querySelector('.rail .now .card[data-bg="toolu_dsh"], .rail .card.kc-shell:not([data-bg^="who-"]):not([data-bg^="creds:"])');
-    return { run: one('who-run'), soon: one('who-soon'), done: one('who-done'), instant: one('who-instant'), creds: one('creds:/tmp/fixture'), claude: claude ? { who: !!claude.querySelector('.who') } : 'none',
+    return { run: one('who-run'), wait: one('who-wait'), soon: one('who-soon'), done: one('who-done'), instant: one('who-instant'), creds: one('creds:/tmp/fixture'), claude: claude ? { who: !!claude.querySelector('.who') } : 'none',
       pastClaude: [...document.querySelectorAll('.rail .past .pr[data-bg]')].filter(p => !/^(who-|creds:)/.test(p.dataset.bg)).map(p => !!p.querySelector('.who')) }; })()`);
   check('your running ! run: its card with the pink ! before the command, "shell, started by you"', !!cards.run && cards.run.now && cards.run.who === '!' && /^rgb\((191, 57, 137|247, 120, 186)\)$/.test(cards.run.color) && cards.run.name === '!bin/rspec' && /^shell, started by you /.test(cards.run.m), JSON.stringify(cards.run));
+  check('your ! run waiting for input: quiet, the still shell mark, no red, no pause mark, "shell, waiting for input" (R8.2, 2026-12-01)', !!cards.wait && cards.wait.now && cards.wait.who === '!' && !cards.wait.waits && !cards.wait.pause && cards.wait.still && /^shell, waiting for input/.test(cards.wait.m), JSON.stringify(cards.wait));
   check('a run under 3 s old has no card yet', cards.soon === null, JSON.stringify(cards.soon));
   check('your ended run: its Past line with the !', !!cards.done && cards.done.past && cards.done.who === '!', JSON.stringify(cards.done));
   check('a run over at once (no cardAt) has no card and no Past line', cards.instant === null, JSON.stringify(cards.instant));

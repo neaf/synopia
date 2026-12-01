@@ -730,7 +730,6 @@ export class Publisher {
         background: this.backgroundOf(t),
         scheduled: p.shown?.crons?.().length ?? 0, // counted like background work for Waiting (R8.2, 2026-11-30)
         waiting: w?.waiting === true, // the writer's answer (R8.2, 2026-11-30)
-        input: Boolean(p.shown?.bang()?.running && p.shown.bang()?.waiting),
         review: t.agents().filter((a) => a.finished && this.toReview(a)).length,
         // a status from Synopia's own process, not the transcript alone nor a terminal that holds it
         driven: p.status !== null && !p.statusDetail.terminal && !p.statusDetail.external,

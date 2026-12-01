@@ -115,7 +115,7 @@ export const titleWithCrumb = (s, title, shown = title) => `<h2 class="c-title">
 /* The header: its name, how it runs, and whose it is, on the lines a subagent's header uses (R5.1). */
 export function bgHeaderHTML(s, b, modelLabel) {
   const st = bgState(b), ms = msOf(b, st), owner = b.agentId && agentById(s, b.agentId);
-  const now = st === "running" ? `${b.waiting ? "Waits for input" : "Running"}, ${live(b.start, ms)}` : `${endOf(st)[0]}, ${took(ms)}`;
+  const now = st === "running" ? `${b.waiting ? (b.own ? "Waiting for input" : "Waits for input") : "Running"}, ${live(b.start, ms)}` : `${endOf(st)[0]}, ${took(ms)}`;
   const back = `“${esc(s.title)}”`;
   const whose = owner ? `of the subagent <button class="link" data-agent="${esc(owner.id)}" title="Open its transcript">${esc(owner.description)}</button> in ${back}` : `in ${back}`;
   const f = b.creds ? credsOf(s.id) : null, n = f ? f.sids.length : 0;
@@ -156,8 +156,11 @@ const ptyLive = b => !!b && !!(b.own || b.creds) && bgState(b) === "running" && 
 
 /* Claude's command line: a grey `$` in the gutter under the step's dot, as the permission card shows a command */
 const PS = `<span class="g ps" aria-hidden="true">$</span>`;
-/* the live line while it runs: Running, or Waits for input in red with the pause mark of needs you */
-const liveRun = (b, extra = "") => b.waiting
+/* the live line while it runs: Running; your run waiting for input quietly, with the still shell mark (R8.2,
+   2026-12-01); the refresh's Waits for input in red with the pause mark of needs you */
+const liveRun = (b, extra = "") => b.waiting && b.own
+  ? `<div class="ln liveln" data-state="grey"><span class="g"${markAt(b.start)}>${ind("s_shell")}</span><div><b>Waiting for input</b> <span class="dim">${live(b.start, msOf(b, "running"))}</span></div></div>`
+  : b.waiting
   ? `<div class="ln liveln" data-state="red"><span class="g"${markAt(b.start)}>${ind("pause")}</span><div><b>Waits for input</b> <span class="dim">${live(b.start, msOf(b, "running"))}</span></div></div>`
   : `<div class="ln liveln" data-state="green"><span class="g"${markAt(b.start)}>${ind(b.kind === "monitor" ? "k_mon" : "k_shell")}</span><div><b>Running</b> <span class="dim">${live(b.start, msOf(b, "running"))}${extra}</span></div></div>`;
 const endLine = (b, st) => { const [word, mark] = endOf(st), sum = (b.summary || "").trim();

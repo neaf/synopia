@@ -281,12 +281,13 @@ test('card: 3 s after the start, at once when it waits, none for a run that ende
   assert.equal(cardAt(null, null), null);
 });
 
-test('status: your waiting command needs you, over Claude working; a card of Claude\'s comes first', () => {
-  const facts = { pending: [], ask: null, interrupted: false, blocked: false, review: 0, driven: true };
-  const st = sessionState({ status: 'busy', at: 0 }, { ...facts, input: true });
-  assert.deepEqual([st.light, st.word, st.mark, st.needsYou], ['red', 'Needs you, a command waits for input', 'pause', 'input']);
-  assert.equal(sessionState({ status: 'idle', at: 0 }, { ...facts, input: false }).light, 'amber');
-  assert.equal(sessionState({ status: 'waiting', at: 0 }, { ...facts, pending: ['permission'], input: true }).needsYou, 'permission');
+// 2026-12-01 (R8.2): your waiting command never makes the session need you; it reads what it would without it.
+test('status: your waiting command is no fact of the session\'s status; a card of Claude\'s still needs you', () => {
+  const facts = { pending: [], ask: null, interrupted: false, review: 0, driven: true };
+  const st = sessionState({ status: 'busy', at: 0 }, facts);
+  assert.deepEqual([st.light, st.word, st.mark, st.needsYou], ['green', 'Thinking', 'work', null]);
+  assert.deepEqual([sessionState({ status: 'idle', at: 0 }, facts).light, sessionState({ status: 'idle', at: 0 }, facts).word], ['amber', 'Your turn']);
+  assert.equal(sessionState({ status: 'waiting', at: 0 }, { ...facts, pending: ['permission'] }).needsYou, 'permission');
 });
 
 test('pty plainText: CRLF as LF, escapes out, a rewritten line as it ended', () => {

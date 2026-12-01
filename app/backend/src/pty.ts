@@ -156,9 +156,9 @@ export function plainText(s: string): string {
 // (a build, a slow spec, a download) read as waiting. What IN-1 found reliable is the prompt's shape: the
 // last line written, by the stream written last (Python writes input()'s prompt to stderr), is left open
 // and ends in `:`, `?` or `>` ("Password: ", "Continue? [y/N] ", "> "), or names Enter or a yes/no choice
-// ("Press Enter when done"), and nothing came for PROMPT_QUIET_MS. Then the run waits for input (needs
-// you) until output comes again. A run quiet for QUIET_HINT_MS without such a line only may wait: a quiet
-// hint, never needs you.
+// ("Press Enter when done"), and nothing came for PROMPT_QUIET_MS. Then the run waits for input until
+// output comes again: needs you for the credential refresh (creds.ts), a quiet state of the run alone for your
+// `!` command (R8.2, 2026-12-01). A run quiet for QUIET_HINT_MS without such a line only may wait: a quiet hint.
 export const PROMPT_QUIET_MS = 1000;
 export const QUIET_HINT_MS = 10_000;
 const TAIL_KEEP = 2048;

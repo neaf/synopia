@@ -552,7 +552,6 @@ test('state: waiting while background work runs and the writer says you wait on 
 
 test('state: needs you only from the SDK\'s own signals, never from a denied step in the transcript (2026-11-27)', () => {
   assert.deepEqual(show('idle'), ['amber', 'amber', 'Your turn', 'stopped']);
-  assert.deepEqual(show('idle', { input: true }), ['red', 'red', 'Needs you, a command waits for input', 'pause']);
   assert.equal(sessionState({ status: 'signedout', at: 0 }, facts()).needsYou, 'signin');
   assert.equal(sessionState({ status: 'waiting', at: 0 }, facts({ pending: ['permission'] })).needsYou, 'permission');
 });

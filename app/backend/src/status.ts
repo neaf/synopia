@@ -2,10 +2,15 @@
 // in the page's vocabulary:
 //   busy       thinking (2026-11-27, was working): `session_state_changed: running`, or the session started a turn
 //   waiting    needs you: a pending canUseTool request, which wins over everything. Only the SDK's own signals (a
-//              pending canUseTool request or question, sign-in expired) and your `!` command waiting for input make
-//              a session need you (2026-11-27, the user: "Use it only when we get the actual sdk flag like it was
-//              before."): the transcript-based blocked or denied rule of 2026-11-26 is gone, and the step still
-//              reads "Blocked by auto mode" or "Denied".
+//              pending canUseTool request or question, sign-in expired) make a session need you (2026-11-27,
+//              the user: "Use it only when we get the actual sdk flag like it was before."): the transcript-based
+//              blocked or denied rule of 2026-11-26 is gone, and the step still reads "Blocked by auto mode" or
+//              "Denied". Your `!` command waiting for input never does (2026-12-01, the user, of a console open
+//              for 48 min: "Well, the console doesn't really need me. I keep it open as it might be useful more
+//              today."): you started it and know it's there, so the session's status is what it is without it,
+//              and only the run's row, card and sub-line say "waiting for input", quietly. Until 2026-12-01 it
+//              read "Needs you, a command waits for input". The credential refresh waiting for input still
+//              reads sign-in expired (creds.ts): that one blocks Claude.
 //   idle       your turn: idle after a normal `result`, or the process isn't running
 //   stopped    stopped by you: idle after a turn that ended by interrupt
 //   failed     a `result` that is an error and not an interrupt, or the process failed
@@ -544,8 +549,7 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //   word     "Needs you", "Thinking" (2026-11-27, was "Working"), "Running a command", "Waiting" (2026-11-30; it
 //            replaces "Idle, N running in the background"), "Idle" (a report unread), "Your turn", "Stopped", "Failed", or the turn's phase ("No updates", "Retrying, attempt
 //            4 of 10", "Compacting", "Refreshing credentials…"). "Needs you, sign-in expired": signed out
-//            (2026-11-26). "Needs you, a command waits for input": your `!` command waits for input (bang.ts, pty.ts
-//            InputWatch; R8.2, 2026-11-26).
+//            (2026-11-26). Your `!` command waiting for input changes none of these (R8.2, 2026-12-01).
 //   mark     the session mark's key (marks.js): `k_shell` while a command runs, `queued` over it with a message
 //            queued, `s_agent` (the still agent mark) while resting (2026-11-27).
 //   command  the Bash step the main turn waits on, once it has run COMMAND_MS (commandOf): its start (ms), its
@@ -557,12 +561,12 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //            transcript shows (the latest item is a `stop` interrupt marker, claude-jsonl.ts
 //            `Interrupt`; a turned-down tool is not one).
 //   needsYou what the session waits on: the oldest request's kind, or the question or plan
-//            another process asks, `signin` or `input`; null when it waits on nothing.
+//            another process asks, or `signin`; null when it waits on nothing.
 //   review   finished "For review: …" subagents not marked reviewed (R10.1).
 //   driven   the status comes from Synopia's own process: not the transcript alone (`external`),
 //            nor a terminal that holds the session. Only then are Esc Esc, b b and bash mode offered.
 export type Light = 'red' | 'amber' | 'green';
-export type Needs = 'question' | 'permission' | 'plan' | 'signin' | 'input';
+export type Needs = 'question' | 'permission' | 'plan' | 'signin';
 // id: its step's item id (the expanded step's state line takes the shell mark, R5.6, 2026-11-27); since: when the
 // command started (ms); obj: its description or command; agent: the foreground subagent that runs it.
 export type Command = { id: string; since: number; obj: string; agent?: string };
@@ -576,7 +580,6 @@ export type StateFacts = {
   pending: Needs[]; // the session's requests' kinds, oldest first
   ask: { kind: 'question' | 'plan' } | null; // a card another process waits on
   interrupted: boolean; // the latest item (titles aside) is a `stop` interrupt marker
-  input?: boolean; // your running `!` command waits for input (bang.ts BangRun.waiting)
   command?: Command | null; // the command the main turn waits on, past COMMAND_MS (commandOf)
   background?: { running: number; report: boolean }; // Claude's background work (backgroundOf)
   scheduled?: number; // the process's scheduled jobs (session.ts setCrons), counted like background work for Waiting
@@ -595,13 +598,13 @@ const PHASE: Partial<Record<Status, { word: string; mark: string }>> = {
   compacting: { word: 'Compacting', mark: 'compact' },
   refreshing: { word: 'Refreshing credentials…', mark: 'work' },
 };
-const NEEDS_WORD: Partial<Record<Needs, string>> = { signin: 'Needs you, sign-in expired', input: 'Needs you, a command waits for input' };
+const NEEDS_WORD: Partial<Record<Needs, string>> = { signin: 'Needs you, sign-in expired' };
 // "Retrying, attempt 4 of 10"
 const retryWord = (r: Retry | undefined): string => !r || !r.attempt ? 'Retrying' : `Retrying, attempt ${r.attempt}${r.max ? ` of ${r.max}` : ''}`;
 
 export function sessionState(e: { status: Status; at: number; detail?: StatusDetail }, f: StateFacts): SessionState {
   const status = e.status, detail = e.detail ?? {};
-  const needsYou: Needs | null = f.pending[0] ?? (status === 'waiting' ? (f.ask?.kind ?? 'permission') : status === 'signedout' ? 'signin' : f.input ? 'input' : null);
+  const needsYou: Needs | null = f.pending[0] ?? (status === 'waiting' ? (f.ask?.kind ?? 'permission') : status === 'signedout' ? 'signin' : null);
   const light: Light = needsYou ? 'red' : LIGHT[status];
   const phase = light === 'red' ? undefined : PHASE[status];
   const stopped = light === 'amber' && !phase && status !== 'failed' && (status === 'stopped' || f.interrupted);
