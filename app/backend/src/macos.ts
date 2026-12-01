@@ -90,23 +90,25 @@ function listing(bin: string, args: string[], timeoutMs: number): Promise<string
 
 // A process of this user. `start`: `ps -o lstart=` as printed (C locale, UTC); `command`: its arguments
 // as `ps` shows them (a byte it can't print as `\ooo`); `env`: whether `ps -E` showed its environment
-// (it shows none for a shell, docs/macOS.md); `value`: what `NAME=` is set to in it, null when unset or hidden.
-export type Proc = { pid: number; ppid: number; start: string; command: string; env: boolean; value: string | null };
+// (it shows none for a shell, docs/macOS.md); `value`: what `NAME=` is set to in it, null when unset or hidden;
+// `pgid`: its process group (a Bash call's shell leads one, and what it starts stays in it, docs/macOS.md).
+export type Proc = { pid: number; ppid: number; pgid: number; start: string; command: string; env: boolean; value: string | null };
 export type ListOptions = { bin?: string; timeoutMs?: number; uid?: number };
 
 const ENV_LINE = /^\s*(\d+) (.*)$/;
 const PROC_LINE = /^\s*(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.*)$/;
+const PG_LINE = /^\s*(\d+)\s+(\d+)\s+(\d+)\s+(\w{3}\s+\w{3}\s+\d{1,2}\s+\d\d:\d\d:\d\d\s+\d{4})\s+(.*)$/;
 
 // Every process of this user, with what `name` is set to in its environment as it was at its exec: two `ps`
 // runs (docs/macOS.md, "Processes by an environment variable"). `ps -wwxE -U <uid> -o pid=,command=` prints
-// each process's arguments, then its environment, space-separated; `ps -wwx -U <uid> -o pid=,ppid=,lstart=,command=`
-// its parent, start and arguments alone, so the variable is looked for only in what follows them. A process
+// each process's arguments, then its environment, space-separated; `ps -wwx -U <uid> -o pid=,ppid=,pgid=,lstart=,command=`
+// its parent, process group, start and arguments alone, so the variable is looked for only in what follows them. A process
 // gone between the two runs has no environment. null when a run failed: unknown, ask again later.
 export async function procsWithEnv(name: string, o: ListOptions = {}): Promise<Proc[] | null> {
   const bin = o.bin ?? PS, t = o.timeoutMs ?? PS_TIMEOUT_MS, uid = String(o.uid ?? process.getuid?.() ?? 0);
   const env = await listing(bin, ['-wwxE', '-U', uid, '-o', 'pid=,command='], t);
   if (env === null) return null;
-  const plain = await listing(bin, ['-wwx', '-U', uid, '-o', 'pid=,ppid=,lstart=,command='], t);
+  const plain = await listing(bin, ['-wwx', '-U', uid, '-o', 'pid=,ppid=,pgid=,lstart=,command='], t);
   if (plain === null) return null;
   const lines = new Map<number, string>();
   for (const l of env.split('\n')) {
@@ -116,11 +118,11 @@ export async function procsWithEnv(name: string, o: ListOptions = {}): Promise<P
   const out: Proc[] = [];
   const re = new RegExp(`(?:^|\\s)${name.replace(/[^\w]/g, '')}=(\\S+)`);
   for (const l of plain.split('\n')) {
-    const m = PROC_LINE.exec(l);
+    const m = PG_LINE.exec(l);
     if (!m) continue;
-    const pid = Number(m[1]), command = m[4], full = lines.get(pid);
+    const pid = Number(m[1]), command = m[5], full = lines.get(pid);
     const rest = full !== undefined && full.startsWith(command) ? full.slice(command.length) : '';
-    out.push({ pid, ppid: Number(m[2]), start: m[3], command, env: rest.trim() !== '', value: re.exec(rest)?.[1] ?? null });
+    out.push({ pid, ppid: Number(m[2]), pgid: Number(m[3]), start: m[4], command, env: rest.trim() !== '', value: re.exec(rest)?.[1] ?? null });
   }
   return out;
 }

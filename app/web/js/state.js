@@ -62,12 +62,13 @@ export function credsBg(s) {
 }
 /* The processes Claude left running past its Bash calls (detached.ts, R7.1, 2026-11-30, the user: "could we still
    somehow monitor/show it as background shell or monitor?"), as shells of the panel marked `detached`. Its exit
-   code is never known: an end is "ended", or "killed" when you stopped it. */
+   code is never known: an end is "ended", or "killed" when you stopped it. One run per Bash call, named as a background
+   shell is, by that call's description, else its command (2026-12-01, never by an executable's path). */
 const detachedMemo = new WeakMap();
 export function detachedBg(s) {
   const runs = s?.detached; if (!runs || !runs.length) return [];
   let out = detachedMemo.get(runs);
-  if (!out) detachedMemo.set(runs, out = runs.map(r => ({ toolUseId: r.id, detached: true, kind: "shell", description: "", command: r.cmd, timeout: 0, persistent: false,
+  if (!out) detachedMemo.set(runs, out = runs.map(r => ({ toolUseId: r.id, detached: true, kind: "shell", description: r.description || "", command: r.cmd, timeout: 0, persistent: false,
     start: new Date(r.at).toISOString(), end: r.end ? new Date(r.end).toISOString() : null, status: r.end === null ? "running" : r.stopped ? "killed" : "ended",
     summary: "", pid: r.pid, out: r.out, path: r.path })));
   return out;

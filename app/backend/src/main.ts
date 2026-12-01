@@ -208,7 +208,8 @@ const sessions = new Sessions({
   onGone: (sid) => creds.forget(sid),
 });
 // The processes Claude left running past its Bash calls (detached.ts): found by the mark every session's
-// process carries, again after a restart; an orphaned Claude Code (the bundled CLI) is none.
+// process carries, again after a restart, one run per Bash call of the transcript; an orphaned Claude Code (the
+// bundled CLI) is none.
 const cli = bundledCli();
 // A previous backend's Claude Code still running under launchd, with its tree (orphans.ts): ended once, now.
 // Only of this state folder's sessions; not under the script (no CLI runs) nor --dry-run (a check signals nothing).
@@ -217,7 +218,7 @@ if (cli && !scripted && !dryRun) {
   void reaper.track(endOrphans({ isClaude: (command) => command.includes(cli), ours: (sid) => ours.has(sid), log }));
 }
 const detached = new Detached({
-  terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined,
+  terms, log, resolve: (sid) => sessions.resolve(sid), wanted: (sid) => sessions.get(sid) !== undefined, calls: (sid) => transcripts.get(sid)?.bashCalls() ?? [],
   changed: (sid) => publisher.changed(sid), isClaude: (command) => !!cli && command.includes(cli), self: process.pid,
 });
 // A subagent that handed its report back with work the CLI still lists but no process runs (leftovers.ts): done.
@@ -232,7 +233,7 @@ const leftovers = new Leftovers({
 const resources = new Resources({
   stateDir, log,
   roots: () => sessions.pids().map(({ sid, pid }) => ({
-    sid, pids: [...(pid ? [pid] : []), ...detached.of(sid).filter((d) => d.end === null).map((d) => d.pid)],
+    sid, pids: [...(pid ? [pid] : []), ...detached.of(sid).filter((d) => d.end === null).flatMap((d) => d.pids)],
   })),
   firstView: () => store.state.ui.current ?? null,
   resolve: (sid) => sessions.resolve(sid),

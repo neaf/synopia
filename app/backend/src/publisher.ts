@@ -516,8 +516,8 @@ export class Publisher {
     const cut = (v: unknown) => String(v ?? '').split('\n')[0].slice(0, 80);
     // the scheduled jobs, which count like background work for Waiting (R8.2, 2026-11-30)
     for (const c of p.shown?.crons?.() ?? []) out.push(`scheduled job “${cut(c.prompt)}”: ${c.recurring ? 'recurring' : 'once'}, cron ${cut(c.schedule)}`);
-    // the detached processes that still run (detached.ts, 2026-11-30)
-    for (const d of this.opts.detached?.(id) ?? []) if (d.end === null) out.push(`detached process “${cut(d.cmd)}”: running`);
+    // the detached runs that still run, by their Bash call's name (detached.ts, 2026-11-30, 2026-12-01)
+    for (const d of this.opts.detached?.(id) ?? []) if (d.end === null) out.push(`detached process “${cut(d.description || d.cmd)}”: running`);
     for (const r of p.pending) {
       const input = (r.input && typeof r.input === 'object' ? r.input : {}) as Record<string, unknown>;
       const qs = Array.isArray(input.questions) ? input.questions as { question?: unknown }[] : [];

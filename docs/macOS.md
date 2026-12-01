@@ -55,7 +55,7 @@ Every `ps` call for one process is `/bin/ps -o <field>= -p <pid>` with env `LC_A
 - The daemon waits for every end in flight before it exits (`Reaper.settled`, at most the 3 s grace and a listing). The crash exit can't wait: one blocking listing (`procRowsSync`), then SIGCONT and SIGTERM to each tree it owns (`endAllSync`); what is left the next backend ends at its start (`orphans.ts`).
 - A previous backend's Claude Code, found at start: a process of this user whose parent is launchd, whose command is the bundled CLI, and whose environment carries `SYNOPIA_SESSION` with a session of this state folder's open list (`procsWithEnv`, "Processes by an environment variable"). A live backend's Claude Code is that backend's child, never launchd's. Logged as `orphans.ended cli=N n=N continued=N killed=N`. Code: `orphans.ts`. Test: `reap.test.ts` "orphans: …".
 - Exempt: a detached job (`detached.ts`) left the tree before it was taken (its Bash call's shell ended, launchd adopted it), so it is never in one.
-- Known gap: when a session's Claude Code ends by itself without Synopia asking (a crash of the CLI), its tree wasn't taken; a tool call's shell it leaves running is adopted by launchd and shows as a detached run in the session's panel, where x, x stops it.
+- Known gap: when a session's Claude Code ends by itself without Synopia asking (a crash of the CLI), its tree wasn't taken; a tool call's shell it leaves running is adopted by launchd and shows as a detached run in the session's panel, where x, x stops it: the call has no result, so it counts as over at the process's end (`Transcript.bashCalls`, 2026-12-01) and shows 30 s later.
 - `resources.ts` (2026-11-30) reads the same listing every 5 s for each session's memory and priority (below): one tree reader.
 
 ## Memory of a process
@@ -94,7 +94,7 @@ The backend can't read the kernel's memory-pressure events or the thermal state 
 | Call | Prints |
 |---|---|
 | `ps -wwxE -U <uid> -o pid=,command=` | per process: the pid, a space, its arguments joined by spaces, then its environment as `NAME=value` words. About 0.5 MB for 300 processes, 0.25 s |
-| `ps -wwx -U <uid> -o pid=,ppid=,lstart=,command=` | per process: pid, parent pid, start (`Mon Nov 30 12:35:29 2026`, a single-digit day padded), its arguments alone |
+| `ps -wwx -U <uid> -o pid=,ppid=,pgid=,lstart=,command=` | per process: pid, parent pid, process group (2026-12-01), start (`Mon Nov 30 12:35:29 2026`, a single-digit day padded, whole seconds), its arguments alone |
 | `lsof -p <pid> -a -d 1 -Ftn` | field lines `p<pid>`, `f1`, `t<type>`, `n<name>`; exit 1 with nothing when there is no such process |
 
 - `procsWithEnv` takes the environment as what follows the arguments of the second listing in the first, so a variable named in the arguments (`env NAME=… cmd`) doesn't count. A process in only one listing has no environment.
@@ -122,6 +122,10 @@ The backend can't read the kernel's memory-pressure events or the thermal state 
 ### A detached job's parent
 
 A job started with `&` from a Bash call has the call's shell as parent while the call runs; when the shell exits, macOS gives it launchd (pid 1) as parent. Claude Code's own process is the daemon's child, and its tool calls' shells, background shells and monitors are the CLI's. Checked 2026-11-30 (`sh -c` with `nohup … &`, parent read with `ps -o ppid=`).
+
+Its process group stays the shell's (2026-12-01): the CLI starts each Bash call's shell as the leader of a group of its own ([Claude Code terminals](Claude%20Code%20terminals.md), PG-1), a non-interactive shell has no job control, so `&` jobs and double forks (`( cmd & )`) stay in that group, and after the shell exits they keep its pid as their pgid with no leader. Only a process that calls `setsid` (`setsid`, a browser a driver starts detached) leaves it. Checked 2026-12-01 on this machine: `/bin/zsh -c 'nohup sleep 3 >/dev/null 2>&1 & ( /bin/sleep 3 & ); echo $$'` spawned as its own group leader from node; 300 ms after the shell exited both sleeps read ppid 1 and pgid the shell's pid (`ps -x -o pid=,ppid=,pgid=,comm=`). A pgid isn't given to a new process while its group has members (POSIX), so a group's leader in a listing is the shell that started it.
+
+`detached.ts` uses this as the Bash call's shell lineage (R7.1, FR-BG-09): a top whose group leader still runs under the daemon is inside a running call, tops of one group are one call's, and the leader's start seen while it ran dates the call. A `setsid` top has only its own start; `ps` gives whole seconds, so it is matched to a call's window with a second's slack either side. Code: `detached.ts` `scanOnce`, `windowCall`. Test: `detached.test.ts` "one run per Bash call", "nothing under a Bash call that still runs", `windowCall`.
 
 ## Real paths
 

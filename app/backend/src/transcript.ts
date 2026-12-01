@@ -294,6 +294,9 @@ export function parseRef(ref: string): { recordId: string; path: number[] } | nu
 type ToolUseRef = { id: string; ts: string | null; name: string };
 // `waiting`: a subagent's "waiting on its own background work" (claude-jsonl.ts TaskNote), not its end
 type Note = { status: string; summary: string; end: string | null; waiting?: boolean };
+// A Bash tool call (Transcript.bashCalls): times in ms, `end` null while it runs.
+export type BashCall = { id: string; description: string; command: string; start: number; end: number | null };
+const BASH_KEPT = 200;
 type AgentLink = { meta: AgentMeta | null; sub: Transcript | null };
 
 // What a file's records built: a new one when the file is rewritten (Transcript.reset), so a reset
@@ -347,6 +350,8 @@ class ReadState {
   outImgs = new Map<string, ImageRef[]>();
   bgTool = new Map<string, boolean>(); // tool_use id -> runs in the background (input flag or async launch)
   fgBash = new Map<string, Pick<Background, 'description' | 'command' | 'timeout' | 'start'>>(); // foreground Bash uses, in case one moves to the background
+  // Every Bash use, foreground or not (the last BASH_KEPT), with its result's time: detached.ts ties what one left running to it.
+  bash = new Map<string, { description: string; command: string; start: string | null; end: string | null }>();
   notes = new Map<string, Note>();
   ends = new Map<string, Note[]>(); // tool_use id -> its end notifications that weren't "waiting", oldest first
   sdkEnd = new WeakSet<Note>(); // ends the SDK told of, until the JSONL's own note of them
@@ -690,6 +695,8 @@ export class Transcript {
       for (const res of u.results) {
         const tid = res.toolUseId;
         r.results.set(tid, res.isError);
+        const call = r.bash.get(tid);
+        if (call && call.end === null) call.end = u.ts ?? call.start;
         if (!res.isError && u.ts && r.byId.get(tid)?.name === 'SubagentHandback') r.handback = u.ts; // its report went back
         if (res.outputFile) r.outFiles.set(tid, res.outputFile);
         // A shell or monitor started in the background runs from its result, not its tool use: a permission card
@@ -938,6 +945,10 @@ export class Transcript {
     const r = this.r;
     const name = b.name;
     r.bgTool.set(tid, b.background);
+    if (name === 'Bash' && !r.bash.has(tid)) {
+      r.bash.set(tid, { description: b.description, command: b.command.slice(0, 300), start: ts, end: null });
+      if (r.bash.size > BASH_KEPT) r.bash.delete(r.bash.keys().next().value as string);
+    }
     if (b.edit && !r.results.has(tid)) r.inputEdits.set(tid, b.edit);
     if (name === 'Monitor' || (name === 'Bash' && b.background)) {
       r.bg.set(tid, {
@@ -1301,6 +1312,26 @@ export class Transcript {
       const sub = this.agentMeta.get(aid)?.sub;
       if (sub) for (const b of sub.background()) out.push(this.subBackground(aid, sub, b));
     }
+    return out;
+  }
+
+  // The Bash calls of the main thread and its subagents (the last BASH_KEPT of each file), for detached.ts: `start` its
+  // tool use's time (ms), `end` when it is over, null while it runs. A foreground call is over at its result; one in the
+  // background (or moved there) when its shell ends; one with no result, when the session's process ended after it.
+  bashCalls(): BashCall[] {
+    const out: BashCall[] = [];
+    for (const [id, c] of this.r.bash) {
+      const start = msOf(c.start);
+      if (start === null) continue;
+      const bg = this.r.bg.get(id);
+      let end: number | null;
+      if (bg) {
+        const note = this.noteOf(id);
+        end = note && !note.waiting ? msOf(note.end) ?? start : bg.status !== 'running' ? msOf(bg.end) ?? start : null;
+      } else end = c.end !== null ? msOf(c.end) ?? start : this.endedMs !== null && this.endedMs >= start ? this.endedMs : null;
+      out.push({ id, description: c.description, command: c.command, start, end });
+    }
+    for (const a of this.agentMeta.values()) if (a.sub) out.push(...a.sub.bashCalls());
     return out;
   }
 

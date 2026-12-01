@@ -64,8 +64,10 @@ export type Step = {
   // `session_crons` (docs/Agent SDK.md, "Scheduled tasks")
   crons?: { id: string; schedule: string; recurring: boolean; prompt: string }[];
   // a real command, as Claude's Bash call runs it: `/bin/sh -c` in the query's cwd with the query's env (the
-  // session's mark, detached.ts), waited for; what it leaves running (`nohup … &`) is a detached process
+  // session's mark, detached.ts), waited for; what it leaves running (`nohup … &`) is a detached process.
+  // `description` is the Bash call's, as Claude writes one
   bash?: string;
+  description?: string;
 };
 export type SessionScript = {
   // seeded into a fresh state folder: the status and its age, the open entry's folder, and how long
@@ -472,17 +474,24 @@ class ScriptedSession implements QueryLike {
     if (step.bash !== undefined) {
       const cmd = step.bash;
       // the SDK messages the CLI yields around a Bash call: its tool_use, then its tool_result (sdk.d.ts
-      // SDKAssistantMessage, SDKUserMessage); the transcript gets no record of it
+      // SDKAssistantMessage, SDKUserMessage), with their transcript records (detached.ts ties what it left to the call).
+      // The shell leads a session and process group of its own, as the CLI's does (docs/Claude Code terminals.md, PG-1).
       const tu = `toolu_${randomUUID().slice(0, 8)}`;
+      const input = { command: cmd, ...(step.description ? { description: step.description } : {}) };
       const msg = (type: string, content: unknown[]) => ({ type, message: { role: type, content }, parent_tool_use_id: null, uuid: randomUUID(), session_id: this.sid } as unknown as SDKMessage);
-      await this.out.deliver(msg('assistant', [{ type: 'tool_use', id: tu, name: 'Bash', input: { command: cmd } }]));
+      const use = [{ type: 'tool_use', id: tu, name: 'Bash', input }], result = [{ type: 'tool_result', tool_use_id: tu, content: '' }];
+      this.env.append(this.sid, this.cwd, [{ type: 'assistant', message: { role: 'assistant', id: `msg_${randomUUID().slice(0, 8)}`, content: use } }]);
+      await this.out.deliver(msg('assistant', use));
       const ran = new Promise<void>((done) => {
         const env = Object.fromEntries(Object.entries(this.options.env ?? process.env).filter((e): e is [string, string] => typeof e[1] === 'string'));
-        const c = spawn('/bin/sh', ['-c', cmd], { cwd: this.cwd || undefined, env, stdio: 'ignore' });
+        const c = spawn('/bin/sh', ['-c', cmd], { cwd: this.cwd || undefined, env, stdio: 'ignore', detached: true });
         c.on('exit', () => done());
         c.on('error', () => done());
       });
-      return { answer: ran.then(() => this.out.deliver(msg('user', [{ type: 'tool_result', tool_use_id: tu, content: '' }]))) };
+      return { answer: ran.then(() => {
+        if (!this.out.closed) this.env.append(this.sid, this.cwd, [{ type: 'user', message: { role: 'user', content: result }, toolUseResult: { stdout: '', stderr: '', interrupted: false } }]);
+        return this.out.deliver(msg('user', result));
+      }) };
     }
     return { answer: null };
   }

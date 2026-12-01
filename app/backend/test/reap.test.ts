@@ -118,7 +118,7 @@ test('reap: settled waits for every end in flight; the crash exit signals the ow
 
 const S1 = '11111111-1111-4111-8111-111111111111', S2 = '22222222-2222-4222-8222-222222222222';
 const CLI = '/x/node_modules/@anthropic-ai/claude-agent-sdk-darwin-arm64/claude';
-const proc = (pid: number, ppid: number, value: string | null, command: string, start = START): Proc => ({ pid, ppid, start, command, env: true, value });
+const proc = (pid: number, ppid: number, value: string | null, command: string, start = START): Proc => ({ pid, ppid, pgid: pid, start, command, env: true, value });
 
 test('orphans: only the bundled CLI under launchd with a mark of our own sessions', () => {
   const procs = [
