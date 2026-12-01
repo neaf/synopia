@@ -10,6 +10,11 @@ It is a thin Swift shell (`app/shell/`) hosting a web page (`app/web/`) in a WKW
 - Node 22.13 or later on PATH.
 - [Claude Code](https://docs.claude.com/en/docs/claude-code), installed and logged in. Synopia drives sessions through the Claude Agent SDK with your Claude Code login and settings, so turns cost what they cost in the CLI, and sessions keep your permission mode.
 - Optional: [bat](https://github.com/sharkdp/bat) for highlighted file previews.
+- Optional: [GitHub CLI](https://cli.github.com) (`gh`), logged in, for the PR skills (`harness:pr-overview`, `harness:feedback-watch`).
+
+## The harness
+
+Synopia ships a pinned copy of [agent-harness](https://github.com/neaf/agent-harness) (`app/harness/bundle/`, its commit in `app/harness/PIN`). Every session Synopia runs loads it as the plugin `harness`: its skills show in the `/` menu as `harness:<name>` (for example `/harness:handoff`, `/harness:storyboard`, `/harness:pr-overview`), and its working rules are added to the session's system prompt. If your `~/.claude/CLAUDE.md` already holds those rules, they are not added twice. If your `CLAUDE.md` or a project's `CLAUDE.md` or `AGENTS.md` contradicts a bundled rule, a quiet "Rules differ" line appears at the end of the transcript; click it, or type `/rules`, to pick which wins. Sessions in a plain terminal don't get the harness unless you install agent-harness yourself.
 
 ## Install
 
