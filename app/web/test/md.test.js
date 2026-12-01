@@ -1,7 +1,7 @@
 // md.js: markdown as the CLI renders it, and the answer text of a question card, in Node (DOM-free).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { md, colKinds, colAlign, parseAnswers, parseNotes, linkText } from "../js/md.js";
+import { md, colKinds, colAlign, parseAnswers, parseNotes, linkText, COPY_BUTTON } from "../js/md.js";
 
 const A = url => `<a href="${url}" target="_blank" rel="noreferrer">`;
 
@@ -106,4 +106,12 @@ test("linkText: a tool output's URLs are links, the rest escaped, trailing punct
     'Open <a href="https://portal.example.test/signin?a=1&amp;b=2" target="_blank" rel="noreferrer">https://portal.example.test/signin?a=1&amp;b=2</a>. Then &lt;retry&gt;');
   assert.equal(linkText('(see http://x.test/a)'), '(see <a href="http://x.test/a" target="_blank" rel="noreferrer">http://x.test/a</a>)');
   assert.equal(linkText('javascript:alert(1) "><img>'), 'javascript:alert(1) &quot;&gt;&lt;img&gt;');
+});
+
+test("a reply's code blocks carry the copy button, their text untouched; other markdown has none", () => {
+  const src = "Run:\n\n```\n! wt remove demo-branch\n```\n- in a list:\n\n  ```\n  echo a\n  ```";
+  const html = md(src, { copy: true });
+  assert.equal(html.split(COPY_BUTTON).length, 3);
+  assert.ok(html.includes(`<pre>${COPY_BUTTON}<code>! wt remove demo-branch</code></pre>`));
+  assert.ok(!md(src).includes("data-copy"));
 });
