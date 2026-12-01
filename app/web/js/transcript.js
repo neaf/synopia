@@ -549,7 +549,7 @@ export function renderConv() {
       ? (typesTo(shownBg()) ? runDockHTML(shownBg()) : `<div class="composer noinput"><span class="g">❯</span></div>`)
       : `<div class="composer"><div class="slash" id="slash" role="listbox" hidden></div>
         <div class="attach" style="grid-column:2"></div>
-        <span class="g">❯</span><textarea id="msg" rows="1" aria-label="Message" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" writingsuggestions="false"></textarea>
+        <span class="g">❯</span><textarea id="msg" rows="1" aria-label="Message"></textarea>
       </div>`}
     </div></div>
     </div>`;
