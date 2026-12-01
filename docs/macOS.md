@@ -21,7 +21,7 @@ Facts about macOS itself that Synopia's daemon, shell and tools depend on. AppKi
 
 ## Environment for a GUI app
 
-A test can pass variables to an app it launches only through `open --env NAME=value <app>` (`SYNOPIA_STATE_DIR`, `SYNOPIA_SNAPSHOT`). Source: README.md "Run". Page checks never launch the app; see [Page checks](Page%20checks.md).
+A test can pass variables to an app it launches only through `open --env NAME=value <app>` (`SYNOPIA_STATE_DIR`, `SYNOPIA_SNAPSHOT`). Source: DEVELOPMENT.md "A test app on its own state". Page checks never launch the app; see [Page checks](Page%20checks.md).
 
 ## `ps`
 
