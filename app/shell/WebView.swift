@@ -9,7 +9,11 @@ final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
   private var origin: (host: String, port: Int)?
 
   override init() {
-    web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    // No inline predictions (the grey completion macOS offers in text fields): the page's fields are
+    // for prompts and commands, and the page also sets writingsuggestions="false" on them.
+    let config = WKWebViewConfiguration()
+    config.allowsInlinePredictions = false
+    web = WKWebView(frame: .zero, configuration: config)
     super.init()
     web.navigationDelegate = self
     web.uiDelegate = self

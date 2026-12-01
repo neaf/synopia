@@ -47,7 +47,7 @@ const mergedOf = c => rc.merged[c.key] ?? (c.choice === "merged" && c.text ? c.t
 function optsHTML(c) {
   const rows = [["Use Synopia's", "Synopia's rule applies in Synopia sessions.", "radio"], ["Keep mine", "Your rule applies in Synopia sessions.", "radio"], ["Use a merged wording", null, "pen"]];
   return `<div class="opts">${rows.map(([l, d, sh], i) => `<button class="o${rc.sel === i ? " on" : ""}${rc.oi === i ? " focus" : ""}" data-oi="${i}"><span class="k">${rc.oi === i ? "›" : ""}</span><span class="${sh}"></span><span class="l">${l}</span><span class="d">${i === 2
-    ? rc.edit ? `<input class="qa-own" id="qa-own" value="${esc(mergedOf(c))}" placeholder="The wording to use, Enter saves, Esc cancels" aria-label="Merged wording">` : code(mergedOf(c))
+    ? rc.edit ? `<input class="qa-own" id="qa-own" autocomplete="off" autocorrect="off" spellcheck="false" writingsuggestions="false" value="${esc(mergedOf(c))}" placeholder="The wording to use, Enter saves, Esc cancels" aria-label="Merged wording">` : code(mergedOf(c))
     : esc(d)}</span></button>`).join("")}</div>`;
 }
 const decideBody = c => `<p class="qt"><b>${code(c.topic)}</b></p>
