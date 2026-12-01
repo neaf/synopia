@@ -25,6 +25,9 @@ export class Term {
   private pending = '';
   private tick: NodeJS.Timeout | null = null;
   private typed = ''; // the last keys typed, for interrupted()
+  // A key of yours reached the run while it ran (R5.13, 2026-12-01): a `!` command you typed into is yours,
+  // and its end wakes no one (bang.ts BangRun.typed). The view's size is no key.
+  typedInto = false;
 
   constructor(id: string, pty: TermPty | null, hub: Terms) {
     this.id = id;
@@ -59,6 +62,7 @@ export class Term {
   input(data: string): boolean {
     if (!this.live || !this.pty) return false;
     this.typed = (this.typed + data).slice(-16);
+    if (data) this.typedInto = true;
     this.pty.write(data);
     return true;
   }

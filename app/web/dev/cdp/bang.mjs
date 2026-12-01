@@ -18,7 +18,9 @@
 // left at the end; a session Synopia doesn't drive gets no bash mode; a command that waits for Enter runs in a
 // terminal (isatty), stays in place while a message goes after it, waits for input quietly and never as needs you
 // (the row, its card, the sidebar: the still shell mark, no red; 2026-12-01), opens in the shell view where i and an empty Enter in the box's ! band end it, and moves to
-// Past with its !. Writes bang-*.png (and, with SYNOPIA_SHOTS, row, waiting, view and panel shots there).
+// Past with its !; typed into, it is yours (R5.13, 2026-12-01): its end starts no turn (no reply, never busy), its
+// record is the one line for Claude, and its row is quiet ("Ended after Ns", no output), while `echo hi`, never
+// typed into, still wakes Claude (above). Writes bang-*.png (and, with SYNOPIA_SHOTS, row, waiting, view and panel shots there).
 import fs from 'node:fs';
 import path from 'node:path';
 import { records, writeScript, terminal, outPanel, shot as shotTo } from './helpers.mjs';
@@ -315,6 +317,8 @@ check('the mid-turn ! stays in place, once, nothing left at the end', o.before &
   check('i: insert mode, the terminal focused', await c.until(`__synopia.term()?.focused === true && __synopia.mode() === 'insert'`, 2000));
   await keep('view-input', null);
   // Enter in the terminal: the helper reads it and ends
+  await idle();
+  const replies0 = await ev(`__synopia.cur().items.filter(i => i.k === 'claude').length`);
   await ev('__synopia.spy()');
   await enter();
   check('Enter goes to it as a terminal sends it (CR)', await c.until(`__synopia.sent('termInput').map(m => m.data).join('') === '\\r'`, 3000), JSON.stringify(await ev(`__synopia.sent('termInput')`)));
@@ -327,7 +331,12 @@ check('the mid-turn ! stays in place, once, nothing left at the end', o.before &
   await sleep(300);
   o = await order(cmd, 'Sent while the helper waits.');
   check('the landed row is where it ran, once', o.before && (await rowsOf(cmd)) === 1, JSON.stringify(o));
-  check('the landed row keeps the output after Enter: the last line of the helper, Finished', await ev(`(() => { const b = [...document.querySelectorAll('#log .bang')].find(x => x.querySelector('.bang-cmd .cmd').textContent === '${cmd}'); return /Thanks, carrying on/.test(b.textContent) && /^Finished, /.test(b.querySelector('.res.rst').textContent); })()`));
+  // R5.13, 2026-12-01: you typed into it, so it is yours: its end wakes no one, and Claude got one line for it
+  check('typed into: its record is the one line for Claude, none of its output', await ev(`(() => { const it = __synopia.cur().items.find(i => i.k === 'bang' && i.cmd === '${cmd}'); return !!it && /^\\d+s$/.test(it.sh.typed || '') && it.sh.out === '' && it.sh.err === ''; })()`), await ev(`JSON.stringify(__synopia.cur().items.find(i => i.k === 'bang' && i.cmd === '${cmd}'))`));
+  check('typed into: the landed row is quiet: the band and "Ended after Ns", no output lines', await ev(`(() => { const b = [...document.querySelectorAll('#log .bang')].find(x => x.querySelector('.bang-cmd .cmd').textContent === '${cmd}'); return !/Thanks, carrying on/.test(b.textContent) && !b.querySelector('.step-out .out') && /^Ended after \\d+s$/.test(b.querySelector('.res.rst').textContent) && !b.querySelector('.res.failed'); })()`), await ev(`[...document.querySelectorAll('#log .bang')].map(x => x.textContent).join(' | ')`));
+  await sleep(3500); // a wake-up turn would have replied by now (the scripted turn's reply comes at once)
+  check('typed into: its end starts no turn: no reply from Claude, the session never worked for it', (await ev(`__synopia.cur().items.filter(i => i.k === 'claude').length`)) === replies0 && (await ev(`__synopia.cur().state.status !== 'busy' && !__synopia.cur().state.detail?.queued`)),
+    await ev(`JSON.stringify(__synopia.cur().items.slice(-3).map(i => [i.k, i.cmd || i.text]))`));
   await ev(`[...document.querySelectorAll('#log .bang .bang-cmd .cmd')].find(x => x.textContent === '${cmd}')?.click()`);
   check('a click on the command opens the shell view too', await c.until(`__synopia.view() === '${id}'`, 3000));
   await ev(`document.querySelector('[data-back]').click()`);

@@ -28,7 +28,7 @@ import { imageSize } from './transcript.ts';
 import type { Client } from './server.ts';
 import type { Store } from './store.ts';
 import type { Log } from './log.ts';
-import { Bang, bashInput, bashOutput } from './bang.ts';
+import { Bang, bashInput, bashNote, bashOutput } from './bang.ts';
 import { movedContext, RESUME_TEXT } from './claude-jsonl.ts';
 import type { BangRun } from './bang.ts';
 import type { Terms } from './terms.ts';
@@ -65,8 +65,9 @@ export const OUTBOX_GRACE_MS = 5000;
 export type ShownBang = BangRun & { landed?: string };
 // The `!` runs of this session since the daemon started, newest last, as the background panel lists them
 // (R7.1, 2026-11-26): what ran, when and how it ended, without the output (bangOutput has it).
-// `waiting`, `quiet`, `cardAt`: bang.ts BangRun's (it waits for input, it may, when its card shows).
-export type BangMeta = { id: string; cmd: string; at: number; end: number | null; running: boolean; exit: number | null; interrupted: boolean; waiting: boolean; quiet: boolean; cardAt: number | null; landed?: string };
+// `waiting`, `quiet`, `cardAt`, `typed`: bang.ts BangRun's (it waits for input, it may, when its card shows,
+// you typed into it).
+export type BangMeta = { id: string; cmd: string; at: number; end: number | null; running: boolean; exit: number | null; interrupted: boolean; waiting: boolean; quiet: boolean; cardAt: number | null; typed: boolean; landed?: string };
 const BANGS_KEPT = 10;
 
 // The process side of a session (the header comment's states). status.ts SessionState is what the page shows.
@@ -184,6 +185,7 @@ export class Session {
   private queue: Input[] = []; // sent while it starts or ends: the next process takes them, in order
   private held: Prompt[] = []; // sent while a card waits
   private heldBangs: BangEnd[] = []; // `!` commands that ended while a card waits: they go with the held messages
+  private notes: Context[] = []; // the lines for `!` commands you typed into that ended during a turn (noteBang)
   private takeover: Prompt | null = null; // your message that takes it back from a terminal
   private terminal: Terminal | null = null; // the terminal's CLI that holds it (read-only while set)
   private stream = new StreamPreview();
@@ -329,6 +331,7 @@ export class Session {
   private input(list: Input[]): void {
     if (!list.length) return;
     const prompt = list.some((m) => m.kind !== 'context'); // a turn: yours, or a `!` command's end
+    if (prompt && this.notes.length) list = [...this.notes.splice(0), ...list]; // they go with the next message
     if (this.state === 'starting' || this.state === 'ending') {
       this.queue.push(...list);
       if (prompt && this.state === 'ending') { this.clearIdle(); this.status.turnStarted(); } // shown working meanwhile
@@ -421,7 +424,8 @@ export class Session {
 
   // ---------- bash mode (R5.13): `!` runs a shell command in the session's folder ----------
   // The output streams to the page (setBang) and, once the command ends, the command and its
-  // output go to the session as a turn, queued behind a running one (shareBang). Not in a session a terminal
+  // output go to the session as a turn, queued behind a running one (shareBang); one you typed into goes as one
+  // line of context instead (noteBang, 2026-12-01). Not in a session a terminal
   // holds (one writer), and one command at a time.
   runBang(cmd: string, uuid?: string, by: By = null): SendResult {
     if (!cmd.trim()) return { ok: false, error: 'Type a shell command after the !.' };
@@ -438,6 +442,7 @@ export class Session {
         if (this.bang !== bang) return; // closed meanwhile
         this.d.log('bang.done', { sid: this.id, exit: run.exit, interrupted: run.interrupted, cut: run.cut, chars: run.out.length + run.err.length, failed: Boolean(run.error) });
         if (run.error) this.toast(run.error, this.bangBy); // it couldn't start
+        else if (run.typed) this.noteBang(run);
         else this.shareBang(run, bang.cap);
         this.setBang(run);
       },
@@ -463,7 +468,7 @@ export class Session {
   private bangList(): BangMeta[] {
     return this.bangs.map((r) => {
       const landed = this.shownBang?.id === r.id ? this.shownBang.landed : (r as ShownBang).landed;
-      return { id: r.id, cmd: r.cmd, at: r.at, end: r.end, running: r.running, exit: r.exit, interrupted: r.interrupted, waiting: r.waiting, quiet: r.quiet, cardAt: r.cardAt, ...(landed ? { landed } : {}) };
+      return { id: r.id, cmd: r.cmd, at: r.at, end: r.end, running: r.running, exit: r.exit, interrupted: r.interrupted, waiting: r.waiting, quiet: r.quiet, cardAt: r.cardAt, typed: r.typed, ...(landed ? { landed } : {}) };
     });
   }
 
@@ -488,6 +493,34 @@ export class Session {
     if (this.cards.size) this.heldBangs.push(m);
     else this.input([m]);
     this.d.log('bang.shared', { sid: this.id, newProcess: fresh, held: this.cards.size > 0 });
+  }
+
+  // A command you typed into is yours (R5.13, 2026-12-01, the user: "Build the more predictable version of the
+  // shell handling."): its end wakes no one. Claude gets one line in place of its command and output (bang.ts
+  // bashNote) as `shouldQuery: false` context, which the CLI writes at once and joins to your next message
+  // (docs/Agent SDK.md, "A `!` command you typed into"). With no turn running it goes now, into a process
+  // started for it if none runs; during a turn or behind a card it waits for the turn's end (onMessage
+  // `result`) or your next message (input), never into the running turn.
+  private noteBang(run: BangRun): void {
+    if (this.terminalHolds) { run.error = 'Not shared with Claude: a terminal took the session meanwhile.'; return; }
+    const m: Context = { kind: 'context', text: bashNote(run), uuid: run.id };
+    if (this.cards.size || queuesBehind(this.status.status)) {
+      this.notes.push(m);
+      this.d.log('bang.noted', { sid: this.id, later: true });
+      return;
+    }
+    if (this.state === 'idle') {
+      const why = this.start();
+      if (why) { run.error = `Not shared with Claude: ${why === 'terminal' ? 'a terminal holds this session' : why}.`; return; }
+    }
+    this.input([m]);
+    this.d.log('bang.noted', { sid: this.id, later: false });
+  }
+
+  // The turn ended: the lines noteBang kept go in as context, before any held message.
+  private flushNotes(): void {
+    if (!this.notes.length || this.cards.size || !this.proc || this.proc.done) return;
+    this.input(this.notes.splice(0));
   }
 
   // ---------- its folder (R3.11) ----------
@@ -724,6 +757,7 @@ export class Session {
       this.status.result({ subtype: String(m.subtype), is_error: m.is_error === true, terminal_reason: typeof m.terminal_reason === 'string' ? m.terminal_reason : undefined, text: typeof m.result === 'string' ? m.result : undefined, queued: typeof m.queued_turn_count === 'number' ? m.queued_turn_count : undefined });
       if (!this.status.signedOutNow) this.resumed = false; // the turn didn't fail on the credentials
       this.d.onTurnEnded?.(this.id);
+      this.flushNotes(); // the lines for commands you typed into that ended during it
       this.releaseHeld(); // held behind a card that is gone: they are the next turn
     }
   }
@@ -1260,6 +1294,7 @@ export class Session {
     this.queue = [];
     this.held = [];
     this.heldBangs = [];
+    this.notes = [];
     this.bang?.kill();
     this.bang = null;
     this.cards.close();
