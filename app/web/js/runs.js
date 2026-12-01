@@ -37,9 +37,10 @@ function tailOf(out, err) {
 /* The state line: [mark, words, class, hint]. `ms` how long it ran or runs; `start` for a live timer. Your run
    waiting for input reads so quietly with the still shell mark: you started it and know it's there (R8.2,
    2026-12-01). The refresh waiting for input blocks Claude: red, with the pause mark. */
-const dur = (r) => r.start && r.running ? live(new Date(r.start).toISOString(), nowish - r.start) : r.ms !== null && r.ms !== undefined ? took(r.ms) : "";
+const dur = (r) => r.start && r.running ? live(new Date(r.start).toISOString(), nowish - r.start) : r.ms !== null && r.ms !== undefined ? took(r.ms) : r.took || "";
 function stateOf(r) {
   const t = dur(r), at = t ? `, ${t}` : "", after = t ? ` after ${t}` : "";
+  if (r.end === "ended") return ["done", `Ended${after}`, ""]; /* a command you typed into: yours, quiet (R5.13, 2026-12-01) */
   if (r.running && r.waiting) return r.byYou ? ["s_shell", `Waiting for input${at}`, "input"] : ["pause", `Waits for input${at}`, "waits"];
   if (r.running) return ["k_shell", `Running${at}`, "", r.quiet ? "· may wait for input" : ""];
   if (r.end === "stopped") return ["stopped", `Stopped${r.byYou ? " by you" : ""}${after}`, ""];
@@ -70,15 +71,19 @@ export function ownRowHTML(r, { open = null, attrs = "", at = null } = {}) {
 /* the credential refresh's run, in its dock line (creds-line.js): the same preview under its command */
 export const credsRunHTML = (r, open) => `<div class="runrow step-out" data-bg="${esc(open)}" title="Open its shell view"><div class="cmd">${esc(r.cmd)}</div>${preview(r).replace(/^<div class="step-out">|<\/div>$/g, "")}</div>`;
 
-/* your `!` run: the session's live one (session.ts BangMeta with its output), or one the transcript recorded (`sh`) */
+/* your `!` run: the session's live one (session.ts BangMeta with its output), or one the transcript recorded (`sh`).
+   One you typed into (`typed`, R5.13, 2026-12-01) ended as yours: its row is the band and "Ended after 4h 0m" (or
+   "Stopped by you after …"), no output (Claude got one line for it, not its output); the shell view still has all of it. */
 export function ownRun(cmd, run, sh) {
-  const out = sh?.out ?? run?.out ?? "", err = sh?.err ?? run?.err ?? "", running = Boolean(run?.running);
+  const running = Boolean(run?.running), typed = !running && Boolean(run?.typed || sh?.typed);
+  const out = typed ? "" : sh?.out ?? run?.out ?? "", err = typed ? "" : sh?.err ?? run?.err ?? "";
   const { out: tail, err: etail, shown } = tailOf(out, err);
   const exit = sh?.exit ?? run?.exit ?? null, stopped = Boolean(run?.interrupted || sh?.interrupted);
   const r = { tool: "", kind: "shell", desc: "", cmd, tail, err: etail, shown, running, waiting: running && Boolean(run?.waiting), quiet: running && Boolean(run?.quiet),
-    start: run?.at ?? null, ms: run && run.end ? run.end - run.at : null, end: running ? null : stopped ? "stopped" : exit !== null && +exit !== 0 ? "failed" : "done",
+    start: run?.at ?? null, ms: run && run.end ? run.end - run.at : null, took: sh?.typed || "",
+    end: running ? null : stopped ? "stopped" : typed ? "ended" : exit !== null && +exit !== 0 ? "failed" : "done",
     exit: exit !== null && +exit !== 0 ? String(exit) : "", byYou: true, lines: lines(out).length + lines(err).length, extra: [] };
-  if (sh?.cut || run?.cut) r.extra.push("Output cut at 30,000 characters");
+  if (!typed && (sh?.cut || run?.cut)) r.extra.push("Output cut at 30,000 characters");
   if (run?.error) { r.extra.push(run.error); r.extraCls = "failed"; }
   return r;
 }

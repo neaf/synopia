@@ -113,6 +113,15 @@ R5.13 (the user's decision, 2026-11-27): when your `!` command ends, its command
 - What reads it: `claude-jsonl.ts` `bodyOf` (`context` is `queueTranscriptOnly`: a `!` record without it started a turn), `transcript.ts` `user` (such a record is the turn's start for its "Worked for"; one taken in from the queue is `queued`), the page's `transcript.js` `itemsHTML` (a queued one is `mid`: no "Worked for" before it).
 - Code: `sdk.ts` `SessionProcess.pushBang`, `session.ts` `shareBang`, `quietBangs`. Test: `bang.test.ts` ("delivery: …"), page check `bang`.
 
+### A `!` command you typed into
+
+R5.13 (2026-12-01, the user: "Build the more predictable version of the shell handling."): a `!` command that any `termInput` reached while it ran is yours, and its end wakes no one. Claude gets one line in place of its command and output, with your next message.
+
+- Documented surface: `shouldQuery: false` user messages join the transcript without a turn and merge into the next user message that queries (sdk.d.ts 7033, above). No new check was needed: the idle record shape of such a send is pinned already (docs/Claude Code transcripts.md, "Bash mode records": one `user` record with `queueTranscriptOnly`, written at its own time), and a process started with only such messages emits `system/init` but no turn and no `result`.
+- What Synopia sends: one `shouldQuery: false` message in the record shape of any `!` command, so its row lands in place: `<bash-input>CMD</bash-input>\n<bash-stdout>The user ran \`CMD\` interactively for 4h 0m; it has ended.</bash-stdout><bash-stderr></bash-stderr>`, or `…; they stopped it.` when it ended on an interrupt; the run's id as its uuid; no `client_composed`. The duration is written as the page's `took` writes it. `bang.ts` `parseBashOutput` reads that exact line back as `typed` (and `interrupted`), only with nothing on stderr.
+- When: with no turn running and no card waiting, at once (into a process started for it if none runs). During a turn, or behind a card, Synopia keeps it (`notes`) and sends it at the turn's `result`, or right before your next message if that comes first, so it never goes into a running turn as a `queued_command`.
+- Code: `bang.ts` `bashNote`, `typedLine`, `parseBashOutput`; `terms.ts` `Term.typedInto`; `session.ts` `noteBang`, `flushNotes`, `input`. Test: `bang.test.ts` ("typed into: …", "bang format: the line for a command you typed into …"), page check `bang`.
+
 ### Quirk: `interrupt()` takes no argument in the typings
 
 - Symptom: a plain `interrupt()` leaves queued messages; they run after the abort as their own turn (spike row 10, `still_queued: [uuid]`).

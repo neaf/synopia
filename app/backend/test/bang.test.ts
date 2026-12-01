@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Bang, bashInput, bashOutput, parseBashInput, parseBashOutput, splitBash, BANG_CAP } from '../src/bang.ts';
+import { Bang, bashInput, bashNote, bashOutput, parseBashInput, parseBashOutput, splitBash, took, typedLine, BANG_CAP } from '../src/bang.ts';
 import type { BangRun, BangOptions } from '../src/bang.ts';
 import { InputWatch, looksLikePrompt, plainText } from '../src/pty.ts';
 import { reaper } from '../src/reap.ts';
@@ -319,6 +319,20 @@ test('bang format: the CLI tags, the exit and cut lines, and back', () => {
   assert.equal(parseBashOutput('<bash-stdout>x'), null);
 });
 
+// A command you typed into (R5.13, 2026-12-01): one line in place of its output, in the record shape of any `!`.
+test('bang format: the line for a command you typed into, and back as `typed`, in one record with the command', () => {
+  const at = 1_000_000, cmd = 'bin/console --env=demo `id`';
+  const text = bashNote({ cmd, at, end: at + 4 * 3600_000 });
+  assert.equal(text, '<bash-input>bin/console --env=demo `id`</bash-input>\n<bash-stdout>The user ran `bin/console --env=demo `id`` interactively for 4h 0m; it has ended.</bash-stdout><bash-stderr></bash-stderr>');
+  assert.deepEqual(splitBash(text), { runs: [{ cmd, out: { out: '', err: '', cut: false, exit: null, typed: '4h 0m' } }], rest: '' });
+  assert.equal(typedLine('psql', 22_000), 'The user ran `psql` interactively for 22s; it has ended.');
+  assert.deepEqual([took(400), took(90_000), took(3_720_000)], ['1s', '2m', '1h 2m']);
+  const stopped = bashNote({ cmd: 'sleep 30', at, end: at + 5000, interrupted: true });
+  assert.match(stopped, /<bash-stdout>The user ran `sleep 30` interactively for 5s; they stopped it\.<\/bash-stdout>/);
+  assert.deepEqual(splitBash(stopped)?.runs[0].out, { out: '', err: '', cut: false, exit: null, interrupted: true, typed: '5s' });
+  assert.equal(parseBashOutput('<bash-stdout>The user ran `x` interactively for 2m; it has ended.</bash-stdout><bash-stderr>boom</bash-stderr>')?.typed, undefined, 'only with nothing on stderr');
+});
+
 test('transcript: the CLI records of bash mode make one bang item, no prompt and no turn', () => {
   const t = new Transcript({ home: '/Users/fixture' });
   const ts = '2026-11-24T10:00:00.000Z';
@@ -405,7 +419,7 @@ test('transcript: a command sent as a turn opens it (the turn\'s time is its), a
 });
 
 // ---------- the delivery: one message in the CLI's format that starts a turn (R5.13, 2026-11-27) ----------
-function setup() {
+function setup(terms?: Terms) {
   const root = tmp();
   const claudeDir = path.join(root, 'claude');
   const cwd = path.join(root, 'scratch');
@@ -420,7 +434,7 @@ function setup() {
   const publisher = new Publisher({ transcripts, clients: () => new Set([c]), home: root, recheckMs: 0 });
   const inputs: SDKUserMessage[] = [];
   const q = fakeQuery({ onInput: (_, m) => { inputs.push(m); } });
-  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root });
+  const sessions = new Sessions({ store, transcripts, publisher, sdk: q.sdk, home: root, ...(terms ? { terms } : {}) });
   sessions.start();
   const last = () => [...got].reverse().find((m) => m.t === 'session' && m.id === SID) as { state: { status: string }; bang: (BangRun & { landed?: string }) | null } | undefined;
   return { sessions, SID, cwd, inputs, q, got, last, transcripts, claudeDir };
@@ -437,7 +451,7 @@ test('delivery: the command and its output go as one client_composed message tha
     ['<bash-input>echo hi; echo err >&2; exit 3</bash-input>\n<bash-stdout>hi\n</bash-stdout><bash-stderr>err\nExit code 3</bash-stderr>', undefined, true, null],
   ]);
   assert.equal(inputs[0].uuid, ID, 'the record carries the run id, so it lands in place');
-  assert.deepEqual({ ...last()?.bang, at: 0, end: 0 }, { id: ID, cmd: 'echo hi; echo err >&2; exit 3', out: 'hi\n', err: 'err\n', cut: false, running: false, exit: 3, interrupted: false, at: 0, end: 0, waiting: false, quiet: false, waitedAt: null, cardAt: null });
+  assert.deepEqual({ ...last()?.bang, at: 0, end: 0 }, { id: ID, cmd: 'echo hi; echo err >&2; exit 3', out: 'hi\n', err: 'err\n', cut: false, running: false, exit: 3, interrupted: false, at: 0, end: 0, waiting: false, quiet: false, waitedAt: null, cardAt: null, typed: false });
   // Claude's turn runs: the session works, with nothing queued, and no message band of its own.
   emit(q.calls[0], { type: 'system', subtype: 'init', session_id: SID });
   await until(() => last()?.state.status === 'busy');
@@ -505,4 +519,79 @@ test('delivery: one command at a time, Esc, Esc in its shell view ends it (not i
   assert.deepEqual(splitBash(String(inputs[0].message.content))?.runs[0].out, { out: '', err: '', cut: false, exit: 143, interrupted: true });
   assert.equal(sessions.get(SID)!.runBang('  ').ok, false);
   sessions.stop();
+});
+
+// ---------- a command you typed into is yours (R5.13, 2026-12-01): its end wakes no one ----------
+const ID2 = '0d0d0d0d-1111-4222-8333-444444444444';
+const READS = `printf 'Name: '; read n; echo "hello [$n]"`;
+const typeWhenAsked = (terms: Terms, last: () => { bang: BangRun | null } | undefined) => until(() => /Name: /.test(last()?.bang?.out ?? '')).then(() => assert.equal(terms.input(ID, 'demo\r'), true));
+
+test('typed into: its end starts no turn; Claude gets one line as context in its place, and a command not typed into still wakes Claude', async () => {
+  const terms = new Terms({ tickMs: 5 });
+  const { sessions, SID, inputs, q, last } = setup(terms);
+  assert.equal(sessions.get(SID)!.runBang(READS, ID).ok, true);
+  await typeWhenAsked(terms, last);
+  await until(() => last()?.bang?.running === false && inputs.length === 1);
+  assert.equal(last()?.bang?.typed, true);
+  assert.match(String(last()?.bang?.out), /hello \[demo\]/, 'the run keeps its output for the shell view');
+  assert.equal(inputs[0].shouldQuery, false, 'no turn');
+  assert.equal(inputs[0].client_composed, undefined);
+  assert.equal(inputs[0].uuid, ID);
+  assert.match(String(inputs[0].message.content), /^<bash-input>printf 'Name: '; read n; echo "hello \[\$n\]"<\/bash-input>\n<bash-stdout>The user ran `printf 'Name: '; read n; echo "hello \[\$n\]"` interactively for \d+s; it has ended\.<\/bash-stdout><bash-stderr><\/bash-stderr>$/);
+  assert.doesNotMatch(String(inputs[0].message.content), /hello \[demo\]/, 'none of its output');
+  emit(q.calls[0], { type: 'system', subtype: 'init', session_id: SID });
+  await new Promise((r) => setTimeout(r, 50));
+  assert.notEqual(last()?.state.status, 'busy', 'the session does not work for it');
+  // one you never typed into: its end wakes Claude with its output, as before
+  assert.equal(sessions.get(SID)!.runBang('echo plain', ID2).ok, true);
+  await until(() => inputs.length === 2);
+  assert.equal(inputs[1].client_composed, true);
+  assert.equal(inputs[1].shouldQuery, undefined);
+  assert.equal(inputs[1].message.content, '<bash-input>echo plain</bash-input>\n<bash-stdout>plain\n</bash-stdout><bash-stderr></bash-stderr>');
+  sessions.stop();
+});
+
+test('typed into: one that ends during a turn waits for the turn\'s end, never into the running turn', async () => {
+  const terms = new Terms({ tickMs: 5 });
+  const { sessions, SID, inputs, q, last } = setup(terms);
+  assert.equal(sessions.get(SID)!.send('Build the fixture.').ok, true);
+  await until(() => inputs.length === 1);
+  emit(q.calls[0], { type: 'system', subtype: 'init', session_id: SID });
+  await until(() => last()?.state.status === 'busy');
+  assert.equal(sessions.get(SID)!.runBang(READS, ID).ok, true);
+  await typeWhenAsked(terms, last);
+  await until(() => last()?.bang?.running === false);
+  await new Promise((r) => setTimeout(r, 50));
+  assert.equal(inputs.length, 1, 'nothing goes into the running turn');
+  assert.equal((last()?.state as { detail?: { queued?: number } }).detail?.queued, undefined, 'nothing queued');
+  emit(q.calls[0], { type: 'result', subtype: 'success', is_error: false, result: 'Built.' });
+  await until(() => inputs.length === 2);
+  assert.equal(inputs[1].shouldQuery, false);
+  assert.match(String(inputs[1].message.content), /interactively for \d+s; it has ended\./);
+  sessions.stop();
+});
+
+test('typed into: the line kept during a turn goes before your next message, if that comes first', async () => {
+  const terms = new Terms({ tickMs: 5 });
+  const { sessions, SID, inputs, q, last } = setup(terms);
+  assert.equal(sessions.get(SID)!.send('Build the fixture.').ok, true);
+  await until(() => inputs.length === 1);
+  emit(q.calls[0], { type: 'system', subtype: 'init', session_id: SID });
+  await until(() => last()?.state.status === 'busy');
+  assert.equal(sessions.get(SID)!.runBang(READS, ID).ok, true);
+  await typeWhenAsked(terms, last);
+  await until(() => last()?.bang?.running === false);
+  assert.equal(sessions.get(SID)!.send('And the docs.').ok, true);
+  await until(() => inputs.length === 3);
+  assert.deepEqual(inputs.slice(1).map((m) => [m.shouldQuery, /interactively/.test(String(m.message.content))]), [[false, true], [undefined, false]]);
+  sessions.stop();
+});
+
+test('transcript: the record of a command you typed into is one quiet bang item, `typed`, with no turn', () => {
+  const t = new Transcript({ home: '/Users/fixture' });
+  const ts = '2026-12-01T10:00:00.000Z';
+  t.pushAll([joined('t-1', ts, bashNote({ cmd: 'bin/console', at: 0, end: 4 * 3600_000 }), [])]);
+  assert.deepEqual(t.items.map((i) => [i.id, i.k, i.cmd]), [['t-1', 'bang', 'bin/console']]);
+  assert.deepEqual(t.get('t-1')?.sh, { out: '', err: '', cut: false, exit: null, typed: '4h 0m' });
+  assert.equal(t.turnRunning(Date.parse(ts) + 1000, 60_000), false, 'it starts no turn');
 });

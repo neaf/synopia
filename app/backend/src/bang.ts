@@ -14,7 +14,10 @@
 // started it and know it's there), and gets its panel card by runs.ts cardAt. The
 // command and its output then go to the session in the CLI's format (`<bash-input>`, `<bash-stdout>`,
 // `<bash-stderr>`), joined with "\n" into one user message that starts a turn (R5.13, 2026-11-27:
-// session.ts shareBang, sdk.ts pushBang), so Claude reacts to it without a follow-up of yours.
+// session.ts shareBang, sdk.ts pushBang), so Claude reacts to it without a follow-up of yours. A command
+// you typed into (a key of yours reached its terminal while it ran: `typed`) is yours instead (R5.13,
+// 2026-12-01): its end wakes no one, and Claude gets one line in place of it (bashNote), as context that
+// goes with your next message (session.ts noteBang).
 import { InputWatch, plainText, shellPty } from './pty.ts';
 import type { PtyRun, PtyStart } from './pty.ts';
 import { cardAt } from './runs.ts';
@@ -28,11 +31,12 @@ export const BANG_TICK_MS = 100; // the page gets the output at most this often 
 // code (128 + the signal's number when a signal ended it); null while it runs. `end`: when it ended (ms).
 // `waiting`: it waits for input now (pty.ts InputWatch: a prompt-shaped last line, quiet); `quiet`: no
 // output for a while without such a line, so it may wait (a hint only); `waitedAt`: when it first waited.
-// `cardAt`: when its panel card shows (runs.ts), null for none.
+// `cardAt`: when its panel card shows (runs.ts), null for none. `typed`: a key of yours reached it while it
+// ran (terms.ts Term.typedInto), set at its end: it is yours, and its end wakes no one (R5.13, 2026-12-01).
 export type BangRun = {
   id: string; cmd: string; out: string; err: string; cut: boolean;
   running: boolean; exit: number | null; interrupted: boolean; at: number; end: number | null;
-  waiting: boolean; quiet: boolean; waitedAt: number | null; cardAt: number | null;
+  waiting: boolean; quiet: boolean; waitedAt: number | null; cardAt: number | null; typed: boolean;
   error?: string; // it couldn't start, or couldn't go to Claude
 };
 
@@ -68,7 +72,7 @@ export class Bang {
   constructor(opts: BangOptions) {
     this.opts = opts;
     const at = this.now();
-    this.run = { id: opts.id, cmd: opts.cmd, out: '', err: '', cut: false, running: true, exit: null, interrupted: false, at, end: null, waiting: false, quiet: false, waitedAt: null, cardAt: cardAt(at, null) };
+    this.run = { id: opts.id, cmd: opts.cmd, out: '', err: '', cut: false, running: true, exit: null, interrupted: false, at, end: null, waiting: false, quiet: false, waitedAt: null, cardAt: cardAt(at, null), typed: false };
     const env = { ...(opts.env ?? process.env), TERM: 'xterm-256color', PAGER: 'cat', GIT_PAGER: 'cat' };
     const shell = opts.shell || env.SHELL || '/bin/zsh';
     this.term = opts.terms?.open(opts.id, { write: (d) => this.pty?.write(d), resize: (c, r) => this.pty?.resize(c, r) }) ?? null;
@@ -146,6 +150,7 @@ export class Bang {
     if (this.tick) clearTimeout(this.tick);
     this.watch?.stop();
     if (this.term?.ctrlC() && this.run.exit === 130) this.run.interrupted = true; // Ctrl-C typed in its terminal ended it
+    this.run.typed = this.term?.typedInto ?? false;
     this.term?.end();
     this.run.running = false;
     this.run.waiting = false;
@@ -171,6 +176,25 @@ export function bashOutput(run: Pick<BangRun, 'out' | 'err' | 'cut' | 'exit'> & 
   const err = tail.length ? [run.err.replace(/\n$/, ''), ...tail].filter(Boolean).join('\n') : run.err;
   return `<bash-stdout>${run.out}</bash-stdout><bash-stderr>${err}</bash-stderr>`;
 }
+
+// How long it ran, as the page's format.js took writes it: "5s", "8m", "4h 0m".
+export function took(ms: number): string {
+  const m = Math.round(ms / 60000);
+  if (m < 1) return `${Math.max(1, Math.round(ms / 1000))}s`;
+  return m < 60 ? `${m}m` : `${Math.floor(m / 60)}h ${m % 60}m`;
+}
+
+// A command you typed into (R5.13, 2026-12-01, the user: "I closed a staging console after we finished our
+// QA session. The output went to the agent and he responded to it while it's completely irrelevant"): one
+// line for Claude in place of its output, in the record shape of any `!` command, so its row lands in place
+// and reads as ended (parseBashOutput's `typed`). Sent as `shouldQuery: false` context (session.ts noteBang).
+// One you stopped with Ctrl-C (or its stop) says so, so its row still reads "Stopped by you".
+export const typedLine = (cmd: string, ms: number, stopped = false): string =>
+  `The user ran \`${cmd}\` interactively for ${took(ms)}; ${stopped ? 'they stopped it' : 'it has ended'}.`;
+export function bashNote(run: Pick<BangRun, 'cmd' | 'at' | 'end'> & { interrupted?: boolean }): string {
+  return `${bashInput(run.cmd)}\n<bash-stdout>${typedLine(run.cmd, Math.max(0, (run.end ?? run.at) - run.at), run.interrupted)}</bash-stdout><bash-stderr></bash-stderr>`;
+}
+const TYPED = /^The user ran `[\s\S]*` interactively for (\d+s|\d+m|\d+h \d+m); (it has ended|they stopped it)\.$/;
 
 // One user record's `!` commands, as the CLI writes them (docs/Claude Code transcripts.md, "Bash mode
 // records"): the CLI joins the `shouldQuery: false` messages it holds into one record with "\n", so a
@@ -203,11 +227,15 @@ export function parseBashInput(text: string): string | null {
   return m ? m[1] : null;
 }
 
-export type BashOutput = { out: string; err: string; cut: boolean; exit: number | null; interrupted?: boolean };
+// `typed`: the record is bashNote's line for a command you typed into, how long it ran ("4h 0m"); its
+// output went to no one.
+export type BashOutput = { out: string; err: string; cut: boolean; exit: number | null; interrupted?: boolean; typed?: string };
 
 export function parseBashOutput(text: string): BashOutput | null {
   const m = /^<bash-stdout>([\s\S]*)<\/bash-stdout>\s*<bash-stderr>([\s\S]*)<\/bash-stderr>\s*$/.exec(text);
   if (!m) return null;
+  const typed = m[2] === '' ? TYPED.exec(m[1]) : null;
+  if (typed) return typed[2] === 'it has ended' ? { out: '', err: '', cut: false, exit: null, typed: typed[1] } : { out: '', err: '', cut: false, exit: null, interrupted: true, typed: typed[1] };
   let err = m[2], exit: number | null = null, cut = false, interrupted = false;
   const ex = /(?:^|\n)(Interrupted by the user, exit code|Exit code) (\d+)$/.exec(err);
   if (ex) { exit = Number(ex[2]); interrupted = ex[1] !== 'Exit code'; err = err.slice(0, ex.index); }

@@ -40,8 +40,8 @@ export function ownBg(s) {
   let out = ownMemo.get(runs);
   if (!out) ownMemo.set(runs, out = runs.map(r => ({ toolUseId: r.id, own: true, kind: "shell", description: "", command: r.cmd, timeout: 0, persistent: false,
     start: new Date(r.at).toISOString(), end: r.end ? new Date(r.end).toISOString() : null, landed: r.landed || null,
-    status: r.running ? "running" : r.interrupted ? "killed" : r.exit === 0 ? "completed" : "failed",
-    summary: !r.running && !r.interrupted && r.exit ? `Exit code ${r.exit}` : "", waiting: !!r.waiting, quiet: !!r.quiet, cardAt: r.cardAt ?? null })));
+    status: r.running ? "running" : r.interrupted ? "killed" : r.typed || r.exit === 0 ? "completed" : "failed", /* one you typed into just ended (R5.13, 2026-12-01) */
+    summary: !r.running && !r.typed && !r.interrupted && r.exit ? `Exit code ${r.exit}` : "", waiting: !!r.waiting, quiet: !!r.quiet, cardAt: r.cardAt ?? null })));
   return out;
 }
 /* Claude's foreground Bash steps of the main conversation (R7.2, 2026-11-26) as runs of the shell view, marked `step`:
