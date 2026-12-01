@@ -29,15 +29,9 @@ const NEXT = "Sessions use it from their next start.";
 const code = s => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
 const held = s => Boolean(s?.state?.detail?.terminal);
 const undecided = f => (f?.conflicts || []).filter(c => !c.choice);
-const who = c => c.kind === "user" ? "Your CLAUDE.md" : c.kind === "root" ? `The repository's ${c.name}` : `This folder's ${c.name}`;
-const whoLow = c => c.kind === "user" ? "your CLAUDE.md" : c.kind === "root" ? `the repository's ${c.name}` : `this folder's ${c.name}`;
+/* the one file compared is your CLAUDE.md: a project's AGENTS.md wins by the bundled rule itself (2026-12-01) */
+const WHO = "Your CLAUDE.md", WHO_LOW = "your CLAUDE.md";
 const day = at => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
-const and = list => list.length < 2 ? list.join("") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
-/* "your CLAUDE.md", "this folder's AGENTS.md", or "your CLAUDE.md and AGENTS.md" when several */
-function where(cs) {
-  const files = [...new Map(cs.map(c => [`${c.kind}:${c.name}`, c])).values()];
-  return files.length === 1 ? whoLow(files[0]) : and(files.map(c => c.kind === "user" ? "your CLAUDE.md" : c.name));
-}
 const shown = s => !!s && !view && rc.open && rc.sid === s.id;
 export const rulesOpen = () => shown(cur());
 
@@ -45,7 +39,7 @@ export const rulesOpen = () => shown(cur());
 export function rulesLineHTML(s) {
   const f = harnessOf(s), open = undecided(f);
   if (!open.length || held(s) || view) return "";
-  return `<div class="status rules-line" id="rules-line" role="button" aria-label="Rules differ"><b>Rules differ</b><span>${open.length === 1 ? "1 point" : `${open.length} points`} in ${esc(where(open))}</span><button class="link" id="rules-decide">Decide</button></div>`;
+  return `<div class="status rules-line" id="rules-line" role="button" aria-label="Rules differ"><b>Rules differ</b><span>${open.length === 1 ? "1 point" : `${open.length} points`} in ${WHO_LOW}</span><button class="link" id="rules-decide">Decide</button></div>`;
 }
 
 /* ---------- the card ---------- */
@@ -58,7 +52,7 @@ function optsHTML(c) {
 }
 const decideBody = c => `<p class="qt"><b>${code(c.topic)}</b></p>
   <div class="rq"><span class="rq-who">Synopia's rules</span><span class="cmd">${code(c.ours)}</span></div>
-  <div class="rq"><span class="rq-who">${esc(who(c))}, line ${c.line}</span><span class="cmd">${code(c.theirs)}</span></div>
+  <div class="rq"><span class="rq-who">${WHO}, line ${c.line}</span><span class="cmd">${code(c.theirs)}</span></div>
   ${c.why ? `<p class="why2">${code(c.why)}</p>` : ""}${optsHTML(c)}`;
 const HINTS = `<span><kbd>j</kbd> <kbd>k</kbd> move</span><span><kbd>Space</kbd> pick</span><span><kbd>i</kbd> edit the merged wording</span><span><kbd>Enter</kbd> choose</span><span><kbd>Esc</kbd> close</span>`;
 const foot = (choose = true) => `<div class="nd-foot"><span class="hint">${!choose ? `<span><kbd>Esc</kbd> close</span>` : rc.edit ? `<span><kbd>Enter</kbd> save</span><span><kbd>Esc</kbd> cancel</span>` : HINTS}</span>${choose ? `<button class="btn${rc.sel >= 0 ? " primary" : ""}" id="rules-choose"${rc.sel >= 0 ? "" : " disabled"}>Choose</button>` : ""}</div>`;
@@ -69,13 +63,13 @@ const note = (body, sub = "For this session") => card("Rules", "Rules", sub, "",
 function alsoLines(f) {
   return [
     ...(f.clashes || []).map(x => `${x.where === "user" ? "Your" : "This folder's"} ${x.what} <code>${esc(x.name)}</code> is hidden in Synopia sessions; the bundled one runs.`),
-    ...(f.overlaps || []).map(o => `${esc(who(o))} line ${o.line} and Synopia's rules both say ${code(o.both.replace(/\.$/, ""))}.`),
+    ...(f.overlaps || []).map(o => `${WHO} line ${o.line} and Synopia's rules both say ${code(o.both.replace(/\.$/, ""))}.`),
     ...(f.effects || []).map(code),
   ];
 }
 const alsoHTML = (lines, top = true) => lines.length ? `<div class="rules-also${top ? "" : " first"}"><p class="rules-h">Also found, nothing to decide</p>${lines.map(l => `<p>${l}</p>`).join("")}</div>` : "";
 const compared = f => (f.files || []).length
-  ? `Synopia's rules compared with ${esc(and(f.files.map(whoLow)))} on ${day(Math.max(...f.files.map(x => x.at)))}` : "For this session";
+  ? `Synopia's rules compared with ${WHO_LOW} on ${day(Math.max(...f.files.map(x => x.at)))}` : "For this session";
 
 /* the decide view's conflict: the open row in the list, else the first undecided one */
 function current(f) {
@@ -93,15 +87,15 @@ export function rulesCardHTML(s) {
     const c = current(f);
     if (c) {
       const n = Math.max(rc.n, rc.done + undecided(f).length);
-      return card("Rules differ", "Rules differ", `${esc(who(c))} and Synopia's rules disagree`, n > 1 ? `<span class="prog">${rc.done + 1} of ${n}</span>` : "", decideBody(c), true);
+      return card("Rules differ", "Rules differ", `${WHO} and Synopia's rules disagree`, n > 1 ? `<span class="prog">${rc.done + 1} of ${n}</span>` : "", decideBody(c), true);
     }
   }
   const all = f.conflicts || [], also = alsoLines(f);
   if (!all.length) {
-    if (busy.length) return note(`${ind("work")} Comparing ${esc(and(busy.map(whoLow)))} with Synopia's rules`);
-    if (failed.length) return note(failed.map(x => `Couldn't compare ${esc(whoLow(x))}: ${x.reason === "quotes" ? "the reply quoted text that isn't in the file" : x.reason === "reply" ? "the reply wasn't the findings asked for" : "the call failed"}. Synopia tries again when ${x.kind === "user" ? "it next starts" : "a session of this folder next starts"}.`).join(" "));
+    if (busy.length) return note(`${ind("work")} Comparing ${WHO_LOW} with Synopia's rules`);
+    if (failed.length) return note(failed.map(x => `Couldn't compare ${WHO_LOW}: ${x.reason === "quotes" ? "the reply quoted text that isn't in the file" : x.reason === "reply" ? "the reply wasn't the findings asked for" : "the call failed"}. Synopia tries again when it next starts.`).join(" "));
     if (!also.length) {
-      const what = (f.files || []).length ? `Synopia compared its rules with ${esc(and(f.files.map(whoLow)))} on ${day(Math.max(...f.files.map(x => x.at)))}.` : "Synopia found no rules file of yours to compare with its own.";
+      const what = (f.files || []).length ? `Synopia compared its rules with ${WHO_LOW} on ${day(Math.max(...f.files.map(x => x.at)))}.` : "Synopia found no rules file of yours to compare with its own.";
       return note(`No differences. ${what}`, "For this session");
     }
     return card("Rules", "Rules", compared(f), "", `<p class="rules-none">No conflicts.</p>${alsoHTML(also, false)}`, false);

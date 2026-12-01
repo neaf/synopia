@@ -444,7 +444,7 @@ Code: `sdk.ts` `writerOptions`, `oneShot`; `writer.ts` `write`. Test: `sdk.test.
 
 ## The assessment's call
 
-The rules assessment (R3.17, FR-HAR-05) is the writer's isolated call with its own system prompt (`assess.ts` `SYSTEM_PROMPT`), model `settings.assessModel` (`sonnet`) and cwd `<state>/assess`: no tools, no plugin, no rules, nothing saved, never on a session's process. The prompt holds the bundled rules in `<synopia>` and one file in `<theirs file="…">`, both as data. The reply asked for is one JSON object `{conflicts: [{topic, ours, theirs, why, merged}], overlaps: [{ours, theirs, both}], effects: [string]}`.
+The rules assessment (R3.17, FR-HAR-05) is the writer's isolated call with its own system prompt (`assess.ts` `SYSTEM_PROMPT`), model `settings.assessModel` (`sonnet`) and cwd `<state>/assess`: no tools, no plugin, no rules, nothing saved, never on a session's process. The prompt holds the bundled rules in `<synopia>` and one file in `<theirs file="…">`, both as data. The one file is your `~/.claude/CLAUDE.md` (2026-12-01): a project's `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` are no longer sent, as a project's AGENTS.md wins by the bundled rule itself ("If the project has its own `AGENTS.md`, follow it over these defaults"). The reply asked for is one JSON object `{conflicts: [{topic, ours, theirs, why, merged}], overlaps: [{ours, theirs, both}], effects: [string]}`.
 
 ### Live run AS-1 (2026-11-27)
 
@@ -468,7 +468,7 @@ The facts the bundled agent-harness plugin rests on (R3.17, FR-HAR-01 to -04). T
 ### What Synopia passes
 
 With `--harness` (2026-11-27, `sdk.ts` `pluginOptions`, `buildOptions`, `probeMenu`):
-- A session's process, resume and fork included: `plugins: [{type: 'local', path}]`; `settings.skillOverrides` with `off` for each bundled skill, `harness-common` included, beside `bashEditDiffEnabled`; `disallowedTools` with `Agent(<name>)` for each bundled agent; `systemPrompt: {type: 'preset', preset: 'claude_code', append, snapshot: false}`, the append from `bundle.ts` `appendFor`, built at each start.
+- A session's process, resume and fork included: `plugins: [{type: 'local', path}]`; `settings.skillOverrides` with `off` for each bundled skill, `harness-common` included, beside `bashEditDiffEnabled`; `disallowedTools` with `Agent(<name>)` for each bundled agent; `systemPrompt: {type: 'preset', preset: 'claude_code', append, snapshot: false}`, the append from `bundle.ts` `appendFor`, built at each start: the name line, the rules unless your CLAUDE.md holds them, then the decided conflicts under their heading, with or without the rules (2026-12-01).
 - The idle menu probe: the plugin and the `skillOverrides`, so its list is a session's; no rules, no deny rules (it calls no model).
 - The writer, the MCP probe: none of it.
 - Without `--harness` nothing changes: no plugin and no `systemPrompt`, so a session keeps the SDK's minimal prompt.

@@ -153,7 +153,7 @@ export const SERVER = {
      (or the guess to confirm), the running command's output so far (16 KB at most), the last failure's sentence */
   creds: { root: "str", sids: "arr", phase: "str", command: "str", output: "str", error: "str" },
   /* the rules assessment of a folder (assess.ts, FR-HAR-05 to -07), whole: to the page that views a session there, and to
-     every page after a change. Each file named {kind: user|folder|root, name}: files compared {…, at}; conflicts {…, key,
+     every page after a change. Each file named {kind: user, name} (only your CLAUDE.md is compared, 2026-12-01): files compared {…, at}; conflicts {…, key,
      topic, ours, theirs, line, why, merged, choice: synopia|mine|merged|null, text}; overlaps {…, line, both}; effects
      (sentences); clashes {what: skill|agent, name, where: user|folder}; comparing; failed {…, reason: call|reply|quotes} */
   harness: { cwd: "str", files: "arr", conflicts: "arr", overlaps: "arr", effects: "arr", clashes: "arr", comparing: "arr", failed: "arr" },

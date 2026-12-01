@@ -16,9 +16,10 @@ export type OpenEntry = { id: string; cwd: string; openedAt: number; closedAt: n
 // `assessModel`: the model of the rules assessment (assess.ts, plan open question 7).
 export type Settings = { writerModel: string; assessModel: string; model?: string };
 
-// The rules assessment (assess.ts, its one owner; R3.17, FR-HAR-05 to -07). `assessed`, by scope ("user", or a
-// project file's absolute path): the hash pair it was compared at and what it found. `decisions`, by conflict
-// key (assess.ts conflictKey, the hash of both quotes): your choice, with both quotes, so it holds while they do.
+// The rules assessment (assess.ts, its one owner; R3.17, FR-HAR-05 to -07). `assessed`, by scope ("user", your
+// CLAUDE.md): the hash pair it was compared at and what it found. `decisions`, by conflict key (assess.ts
+// conflictKey, the hash of both quotes): your choice, with both quotes, so it holds while they do. A project
+// file's entries (scope: its path, before 2026-12-01) are dropped on load: project files are no longer compared.
 export type Conflict = { key: string; topic: string; ours: string; theirs: string; line: number; why: string; merged: string };
 export type Overlap = { ours: string; theirs: string; line: number; both: string };
 export type Assessed = { rules: string; file: string; at: number; conflicts: Conflict[]; overlaps: Overlap[]; effects: string[] };
@@ -121,16 +122,17 @@ const isLine = (v: unknown): v is number => isNum(v) && v >= 1;
 function listOf<T>(v: unknown, ok: (x: Record<string, unknown>) => boolean): T[] {
   return Array.isArray(v) ? v.filter((x) => isObj(x) && ok(x)) as T[] : [];
 }
-// The harness section, each entry checked: a finding or decision of the wrong shape is dropped.
+// The harness section, each entry checked: a finding or decision of the wrong shape, or of a project file, is dropped.
 function harnessOf(raw: Record<string, unknown>): HarnessState {
+  const assessed = isObj(raw.assessed) && 'user' in raw.assessed ? { user: raw.assessed.user } : {};
   return {
-    assessed: entries(raw.assessed, (v) => !isObj(v) || !isStr(v.rules) || !isStr(v.file) || !isNum(v.at) ? undefined : {
+    assessed: entries(assessed, (v) => !isObj(v) || !isStr(v.rules) || !isStr(v.file) || !isNum(v.at) ? undefined : {
       rules: v.rules, file: v.file, at: v.at,
       conflicts: listOf<Conflict>(v.conflicts, (c) => ['key', 'topic', 'ours', 'theirs', 'why', 'merged'].every((k) => isStr(c[k])) && isLine(c.line)),
       overlaps: listOf<Overlap>(v.overlaps, (o) => isStr(o.ours) && isStr(o.theirs) && isStr(o.both) && isLine(o.line)),
       effects: Array.isArray(v.effects) ? v.effects.filter(isStr) : [],
     }),
-    decisions: entries(raw.decisions, (v) => !isObj(v) || !CHOICES.includes(v.choice as Choice) || !isStr(v.ours) || !isStr(v.theirs) || !isStr(v.scope) || !isNum(v.at)
+    decisions: entries(raw.decisions, (v) => !isObj(v) || !CHOICES.includes(v.choice as Choice) || !isStr(v.ours) || !isStr(v.theirs) || v.scope !== 'user' || !isNum(v.at)
       || (v.choice === 'merged' && !(isStr(v.text) && v.text.trim())) ? undefined
       : { choice: v.choice as Choice, ...(v.choice === 'merged' ? { text: v.text as string } : {}), ours: v.ours, theirs: v.theirs, scope: v.scope, at: v.at }),
   };

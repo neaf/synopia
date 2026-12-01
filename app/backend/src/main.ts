@@ -125,15 +125,15 @@ const store = openStore(stateDir, { log });
 // and so does the idle menu probe; the writer, the MCP probe and the assessment never do.
 const bundle = flags.harness === undefined ? null : await loadBundle(expand(flags.harness), log);
 const plugin: Plugin | null = bundle && { path: bundle.dir, name: bundle.name, skills: bundle.skills, agents: bundle.agents };
-// The rules assessment (assess.ts): your CLAUDE.md at start, a folder's files at each process start there;
-// the decisions you made go into the append.
+// The rules assessment (assess.ts): your CLAUDE.md at start and at each process start (a folder's name
+// clashes then too); the decisions you made go into the append.
 const assessor = bundle && new Assessor({
   store, bundle, claudeDir, home, stateDir, log, sdk,
   broadcast: (frame) => publisher.broadcast(frame),
 });
 const harness = bundle && plugin && assessor ? (cwd: string) => {
   void assessor.folderStarted(cwd);
-  return { plugin, append: appendFor(bundle, claudeDir, assessor.decidedLines(cwd)) };
+  return { plugin, append: appendFor(bundle, claudeDir, assessor.decidedLines()) };
 } : undefined;
 const token = randomBytes(32).toString('hex');
 

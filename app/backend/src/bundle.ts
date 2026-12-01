@@ -124,8 +124,8 @@ export function holdsRules(claudeMd: string, rules: string): boolean {
 
 // Built at each process start, so a CLAUDE.md edited meanwhile counts: the name line, then the
 // rules unless `<claude dir>/CLAUDE.md` holds them. `claudeDir` is --claude-dir, so a check never
-// reads your own. `decided`: the lines of the conflicts you decided for this folder (assess.ts
-// decidedLines), after the rules under their own heading; none when the rules are skipped.
+// reads your own. `decided`: the lines of the conflicts you decided (assess.ts decidedLines), last,
+// under their own heading, with or without the rules (2026-12-01: a choice holds on every machine).
 export const DECIDED_HEADING = 'Decided for Synopia sessions, where these rules and the user\'s own files disagree:';
 export function appendFor(b: Bundle, claudeDir: string, decided: string[] = []): Append {
   let mine = '';
@@ -135,7 +135,6 @@ export function appendFor(b: Bundle, claudeDir: string, decided: string[] = []):
     // no CLAUDE.md of yours: the rules go in
   }
   const rules = !holdsRules(mine, b.rules);
-  if (!rules) return { text: nameLine(b), rules, decisions: 0 };
-  const tail = decided.length ? `\n\n${DECIDED_HEADING}\n${decided.map((l) => `- ${l}`).join('\n')}` : '';
-  return { text: `${nameLine(b)}\n\n${b.rules.trimEnd()}${tail}`, rules, decisions: decided.length };
+  const parts = [nameLine(b), ...(rules ? [b.rules.trimEnd()] : []), ...(decided.length ? [`${DECIDED_HEADING}\n${decided.map((l) => `- ${l}`).join('\n')}`] : [])];
+  return { text: parts.join('\n\n'), rules, decisions: decided.length };
 }

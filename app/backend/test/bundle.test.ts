@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
-import { appendFor, holdsRules, load, nameLine } from '../src/bundle.ts';
+import { DECIDED_HEADING, appendFor, holdsRules, load, nameLine } from '../src/bundle.ts';
 import { scripted, startDaemon, tmp, waitFor } from './daemon-harness.ts';
 
 const FIXTURE = new URL('./fixtures/harness', import.meta.url).pathname;
@@ -86,6 +86,12 @@ test('bundle: the append is the name line, then the rules unless your CLAUDE.md 
   assert.equal(given('# Mine\n\n- Answer in one line.\n').rules, true, 'without it');
   assert.equal(given(b.rules.replace('Answer in one line.', 'Answer at length.')).rules, true, 'a changed rule is not the rules');
   assert.equal(holdsRules('anything', '\n\n'), false, 'empty rules are never held');
+  // the decided lines go in with or without the rules (2026-12-01)
+  const decided = ['Where the user\'s `~/.claude/CLAUDE.md` says "Answer at length.", follow this rule instead: "Answer in one line."'];
+  mine(`# Mine\n\n${b.rules}`);
+  assert.deepEqual(appendFor(b, claude, decided), { text: `${line}\n\n${DECIDED_HEADING}\n- ${decided[0]}`, rules: false, decisions: 1 }, 'CLAUDE.md holds the rules');
+  mine(null);
+  assert.deepEqual(appendFor(b, claude, decided), { text: `${line}\n\n${b.rules.trimEnd()}\n\n${DECIDED_HEADING}\n- ${decided[0]}`, rules: true, decisions: 1 }, 'with the rules');
 });
 
 test('a daemon started with --harness logs the bundle\'s counts; a missing one still starts', async () => {

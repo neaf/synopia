@@ -1,13 +1,12 @@
 // The rules assessment (R3.17, FR-HAR-05 to -07): where your own rules disagree with the bundled ones.
 // The one owner of state.json `harness` (store.ts): what each comparison found and what you decided.
-// - The files: `<claude dir>/CLAUDE.md` (scope "user"; skipped when it holds the rules, bundle.ts
-//   holdsRules), and per folder `CLAUDE.md`, `.claude/CLAUDE.md` and `AGENTS.md` in the folder and its git
-//   root (scope: the file's path). `@` imports are not followed; a file over 64 KB, or in a folder macOS
-//   protects (folders.ts), is not read.
-// - When: the user file at daemon start, a folder's files at each process start of a session there (the
-//   user file again too, it may have changed). A pair of hashes (the rules', the file's) already compared
-//   costs nothing; an unseen one queues one call. A failed call is not stored: it runs again at the next
-//   start (a folder's process, or the daemon for the user file) or file change.
+// - The file: `<claude dir>/CLAUDE.md` only (scope "user"; skipped when it holds the rules, bundle.ts
+//   holdsRules). `@` imports are not followed; a file over 64 KB is not read. A project's `CLAUDE.md`,
+//   `.claude/CLAUDE.md` and `AGENTS.md` are not compared (2026-12-01): a project's AGENTS.md wins by the
+//   bundled rule itself ("If the project has its own `AGENTS.md`, follow it over these defaults").
+// - When: at daemon start, and again at each process start of a session (it may have changed). A pair of
+//   hashes (the rules', the file's) already compared costs nothing; an unseen one queues one call. A failed
+//   call is not stored: it runs again at the next daemon start or file change.
 // - The call: one at a time, sdk.ts `oneShot` with `writerOptions` (no tools, no plugin, no rules, nothing
 //   saved), `settings.assessModel` (sonnet), never on a session's own process. Its fixed prompt treats both
 //   files as data. Every quote must be a verbatim substring of its file; a finding that fails is dropped
@@ -16,7 +15,8 @@
 //   folder's `.claude/`, unless the copy links into the bundle or has the same text.
 // - The page gets one `harness` frame per folder (viewed, and to every page after any change); a decision
 //   (`decide`) is stored by the hash of both quotes and goes into the append of processes started after it
-//   (decidedLines, bundle.ts appendFor), while both quotes are still in their files. Undecided, both texts
+//   (decidedLines, bundle.ts appendFor), while both quotes are still in their files; a stored decision of a
+//   project file (state.json before 2026-12-01) is dropped on load (store.ts). Undecided, both texts
 //   apply as they are.
 // docs/Agent SDK.md, "The assessment's call", has the call's shape.
 import { createHash } from 'node:crypto';
@@ -31,7 +31,6 @@ import { nullLog } from './log.ts';
 import { oneShot, realSdk, writerOptions } from './sdk.ts';
 import type { OneShot, Sdk } from './sdk.ts';
 import { isProtected } from './folders.ts';
-import { gitRoot } from './creds.ts';
 import { limit } from './writer.ts';
 
 export const USER = 'user';
@@ -40,10 +39,9 @@ export const MAX_CONFLICTS = 12;
 export const MAX_OVERLAPS = 12;
 export const MAX_EFFECTS = 5;
 export const MAX_MERGED = 600;
-export const PROJECT_FILES = ['CLAUDE.md', path.join('.claude', 'CLAUDE.md'), 'AGENTS.md'];
 
-// user: your CLAUDE.md; folder: a file in the session's folder; root: one in its git root
-export type Kind = 'user' | 'folder' | 'root';
+// user: your CLAUDE.md, the one file compared
+export type Kind = 'user';
 export type Source = { scope: string; kind: Kind; name: string; path: string; text: string; hash: string };
 export type Clash = { what: 'skill' | 'agent'; name: string; where: 'user' | 'folder' };
 export type Findings = { conflicts: Conflict[]; overlaps: Overlap[]; effects: string[] };
@@ -81,26 +79,6 @@ export function userSource(claudeDir: string, b: Bundle): Source | null {
   const text = readSmall(file);
   if (!text?.trim() || holdsRules(text, b.rules)) return null;
   return { scope: USER, kind: 'user', name: 'CLAUDE.md', path: file, text, hash: sha(text) };
-}
-
-// A folder's project files, the folder's first, then its git root's; `skip`: files already counted (your
-// CLAUDE.md, when the folder is home).
-export function folderSources(cwd: string, root: string, home: string, skip: string[] = []): Source[] {
-  const out: Source[] = [];
-  const seen = new Set(skip.map(real));
-  const dirs: [string, Kind][] = root && root !== cwd ? [[cwd, 'folder'], [root, 'root']] : [[cwd, 'folder']];
-  for (const [dir, kind] of dirs) {
-    if (isProtected(dir, home)) continue;
-    for (const name of PROJECT_FILES) {
-      const file = path.join(dir, name), r = real(file);
-      if (seen.has(r)) continue;
-      const text = readSmall(file);
-      if (!text?.trim()) continue;
-      seen.add(r);
-      out.push({ scope: file, kind, name, path: file, text, hash: sha(text) });
-    }
-  }
-  return out;
 }
 
 // Name clashes (5.4): a bundled skill or agent name with your own copy, in `<claude dir>` or the folder's
@@ -200,11 +178,6 @@ export function parseReply(reply: string, rules: string, file: string): Parsed |
   return { conflicts, overlaps, effects, offered, dropped };
 }
 
-// ---------- the decided lines, for the append ----------
-
-// The folder a project file belongs to: `<dir>/AGENTS.md`'s is <dir>, `<dir>/.claude/CLAUDE.md`'s too.
-const projectOf = (file: string): string => (path.basename(path.dirname(file)) === '.claude' ? path.dirname(path.dirname(file)) : path.dirname(file));
-
 // ---------- the assessor ----------
 
 export type AssessorOptions = {
@@ -217,7 +190,6 @@ export type AssessorOptions = {
   log?: Log;
   sdk?: Pick<Sdk, 'query'>; // tests inject a fake; the default is the SDK
   now?: () => number;
-  rootOf?: (cwd: string) => Promise<string>; // the git root (creds.ts gitRoot)
 };
 
 export class Assessor {
@@ -227,7 +199,7 @@ export class Assessor {
   private queue: Source[] = []; // one call at a time
   private running: Source | null = null;
   private failed = new Map<string, { reason: 'call' | 'reply' | 'quotes'; hash: string }>();
-  private folders = new Map<string, { sources: Source[]; clashes: Clash[] }>(); // by cwd, as last read
+  private folders = new Map<string, Clash[]>(); // each folder's name clashes by cwd, as last read
   private user: Source | null = null;
   private stopped = false;
   private abort: AbortController | null = null;
@@ -247,17 +219,16 @@ export class Assessor {
     if (this.user) this.consider(this.user, true);
   }
 
-  // A process of a session in `cwd` starts: its folder's files, and your CLAUDE.md as it is now.
+  // A process of a session in `cwd` starts: your CLAUDE.md as it is now, and the folder's name clashes.
   async folderStarted(cwd: string): Promise<void> {
-    const f = await this.read(cwd);
+    this.read(cwd);
     if (this.user) this.consider(this.user, false);
-    for (const s of f.sources) this.consider(s, true);
     this.broadcastAll();
   }
 
-  // A page views a session in `cwd`: the folder's frame, its files read afresh. No call.
+  // A page views a session in `cwd`: the folder's frame, the files read afresh. No call.
   async viewed(cwd: string): Promise<HarnessFrame> {
-    await this.read(cwd);
+    this.read(cwd);
     return this.frame(cwd);
   }
 
@@ -275,16 +246,14 @@ export class Assessor {
     return { ok: true };
   }
 
-  // The lines of the decisions that hold for a process in `cwd` (bundle.ts appendFor): both quotes still in
-  // their files, a project file's only for its folder and the folders under it.
-  decidedLines(cwd: string): string[] {
+  // The lines of the decisions that hold for a process (bundle.ts appendFor): both quotes still in their
+  // files. Only your CLAUDE.md's: store.ts drops a project file's from an older state.json.
+  decidedLines(): string[] {
     const out: string[] = [];
+    const mine = readSmall(path.join(this.o.claudeDir, 'CLAUDE.md'));
     for (const d of Object.values(this.state.decisions)) {
-      if (!this.o.bundle.rules.includes(d.ours)) continue;
-      const file = d.scope === USER ? path.join(this.o.claudeDir, 'CLAUDE.md') : d.scope;
-      if (d.scope !== USER) { const dir = projectOf(file); if (cwd !== dir && !cwd.startsWith(dir + path.sep)) continue; }
-      if (!readSmall(file)?.includes(d.theirs)) continue;
-      const label = d.scope === USER ? 'the user\'s `~/.claude/CLAUDE.md`' : `the project's \`${path.relative(cwd, file) || path.basename(file)}\``;
+      if (d.scope !== USER || !this.o.bundle.rules.includes(d.ours) || !mine?.includes(d.theirs)) continue;
+      const label = 'the user\'s `~/.claude/CLAUDE.md`';
       out.push(d.choice === 'synopia' ? `Where ${label} says "${d.theirs}", follow this rule instead: "${d.ours}"`
         : d.choice === 'mine' ? `Where these rules say "${d.ours}", follow ${label} instead: "${d.theirs}"`
         : `In place of the rule "${d.ours}" and ${label}'s "${d.theirs}", follow: "${d.text}"`);
@@ -305,16 +274,10 @@ export class Assessor {
 
   // ---------- inside ----------
 
-  // A folder's files and clashes, and your CLAUDE.md, as they are now.
-  private async read(cwd: string): Promise<{ sources: Source[]; clashes: Clash[] }> {
+  // Your CLAUDE.md and a folder's name clashes, as they are now.
+  private read(cwd: string): void {
     this.user = userSource(this.o.claudeDir, this.o.bundle);
-    const root = await (this.o.rootOf ?? gitRoot)(cwd);
-    const f = {
-      sources: folderSources(cwd, root, this.o.home, [path.join(this.o.claudeDir, 'CLAUDE.md')]),
-      clashes: clashesOf(this.o.bundle, this.o.claudeDir, cwd, this.o.home),
-    };
-    this.folders.set(cwd, f);
-    return f;
+    this.folders.set(cwd, clashesOf(this.o.bundle, this.o.claudeDir, cwd, this.o.home));
   }
 
   private seen(src: Source): Assessed | null {
@@ -387,24 +350,19 @@ export class Assessor {
     this.log('assess.done', { kind: src.kind, file: src.name, conflicts: p.conflicts.length, overlaps: p.overlaps.length, effects: p.effects.length, dropped: p.dropped, ms });
   }
 
-  private sourcesOf(cwd: string): Source[] {
-    return [...(this.user ? [this.user] : []), ...(this.folders.get(cwd)?.sources ?? [])];
+  private sources(): Source[] {
+    return this.user ? [this.user] : [];
   }
 
-  // Every conflict found for the files as they are now, across the folders known.
+  // Every conflict found for the file as it is now.
   private current(): { c: Conflict; src: Source }[] {
-    const out: { c: Conflict; src: Source }[] = [];
-    const srcs = new Map<string, Source>();
-    for (const cwd of this.folders.keys()) for (const s of this.sourcesOf(cwd)) srcs.set(s.scope, s);
-    if (this.user) srcs.set(this.user.scope, this.user);
-    for (const s of srcs.values()) for (const c of this.seen(s)?.conflicts ?? []) out.push({ c, src: s });
-    return out;
+    return this.sources().flatMap((s) => (this.seen(s)?.conflicts ?? []).map((c) => ({ c, src: s })));
   }
 
   frame(cwd: string): HarnessFrame {
-    const f: HarnessFrame = { t: 'harness', cwd, files: [], conflicts: [], overlaps: [], effects: [], clashes: this.folders.get(cwd)?.clashes ?? [], comparing: [], failed: [] };
+    const f: HarnessFrame = { t: 'harness', cwd, files: [], conflicts: [], overlaps: [], effects: [], clashes: this.folders.get(cwd) ?? [], comparing: [], failed: [] };
     const busy = new Set([...(this.running ? [this.running.scope] : []), ...this.queue.map((q) => q.scope)]);
-    for (const s of this.sourcesOf(cwd)) {
+    for (const s of this.sources()) {
       const named = { kind: s.kind, name: s.name };
       if (busy.has(s.scope)) f.comparing.push(named);
       const fail = this.failed.get(s.scope);

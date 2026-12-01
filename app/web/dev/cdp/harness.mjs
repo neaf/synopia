@@ -1,14 +1,15 @@
 // The rules line and the rules card (R3.17, R5.17, FR-HAR-05 to -07; prototype/storyboards/conflict-card-storyboard.html,
-// option B), on made-up rules: an invented bundle whose rules disagree with an invented CLAUDE.md on two points and
-// with a folder's AGENTS.md on one, the scripted SDK's assessment reply (no model call), and an invented skill of
-// yours whose name the bundle has. Checks: one grey line "Rules differ: 2 points in your CLAUDE.md", never Needs
-// you; a click opens the card in place, 1 of 2, both rules quoted with the file's line, why, three choices, none
-// picked, Choose off; j Space picks, Enter decides and the next conflict follows; Esc closes and the line stays;
-// /rules opens it again; the last choice closes card and line with the toast; a folder's AGENTS.md compared when
-// its first process starts, its line, the merged wording edited with i before it is chosen; the process started
-// after two decisions carries them in its append; /rules lists every finding with its choice, then the name clash,
-// the overlap and the effect with no choice; a decision changed there; a question card takes the dock from the
-// rules card; the head stays neutral in dark mode. Writes harness-*.png.
+// option B), on made-up rules: an invented bundle whose rules disagree with an invented CLAUDE.md on two points, a
+// folder's AGENTS.md that would disagree on a third, the scripted SDK's assessment reply (no model call), and an
+// invented skill of yours whose name the bundle has. Checks: one grey line "Rules differ: 2 points in your
+// CLAUDE.md", never Needs you; a click opens the card in place, 1 of 2, both rules quoted with the file's line,
+// why, three choices, none picked, Choose off; j Space picks, Enter decides and the next conflict follows; Esc
+// closes and the line stays; /rules opens it again; the last choice closes card and line with the toast; the
+// folder's AGENTS.md is never compared (2026-12-01: a project's AGENTS.md wins by the bundled rule itself); the
+// process started after two decisions carries them in its append; your CLAUDE.md edited meanwhile is compared
+// again at that start, its new point's line, the merged wording edited with i before it is chosen; /rules lists
+// every finding with its choice, then the name clash, the overlap and the effect with no choice; a decision changed
+// there; a question card takes the dock from the rules card; the head stays neutral in dark mode. Writes harness-*.png.
 // usage: node harness.mjs make <claude-dir>   writes the fixture and the bundle beside it (run.sh does this first)
 //        node harness.mjs <url> <state-dir> <claude-dir>
 import fs from 'node:fs';
@@ -35,7 +36,7 @@ const AGENTS = ['# Demo app', '', ...Array.from({ length: 19 }, (_, i) => `- Rul
 const C = {
   commit: { topic: 'When to commit', ours: 'Commit only when the user asks.', theirs: 'Commit after each finished step, without asking.', why: 'One waits for you to ask; the other commits on its own.', merged: 'Commit after each finished step once the user has asked for commits in this session; otherwise only when asked.' },
   tests: { topic: 'Running the tests', ours: 'Run the tests at milestones, not after every edit, and show only the failing lines.', theirs: 'Run the tests after every edit and show the full output.', why: 'Yours reads like an older copy of this rule.', merged: 'Run the tests at milestones, not after every edit, and show only the failing lines.' },
-  notes: { topic: 'Where notes go', ours: 'Keep notes for work that spans sessions in `.ai-notes/`.', theirs: 'Write files only under `src/` and `test/`.', why: 'Notes in `.ai-notes/` are outside the folders your AGENTS.md allows.', merged: 'Write code only under `src/` and `test/`; notes for work that spans sessions go in `.ai-notes/`.' },
+  notes: { topic: 'Where notes go', ours: 'Keep notes for work that spans sessions in `.ai-notes/`.', theirs: 'Write files only under `src/` and `test/`.', why: 'Notes in `.ai-notes/` are outside the folders your CLAUDE.md allows.', merged: 'Write code only under `src/` and `test/`; notes for work that spans sessions go in `.ai-notes/`.' },
 };
 const MERGED = 'Write code only under `src/` and `test/`; notes for work that spans sessions go in `docs/notes/`.';
 const shown = (s) => s.replace(/`/g, ''); // backticks are drawn as code
@@ -72,7 +73,7 @@ if (process.argv[2] === 'make') {
 }
 
 const { connect } = await import('./cdp.mjs');
-const [url, stateDir] = process.argv.slice(2);
+const [url, stateDir, claudeDir] = process.argv.slice(2);
 const theme = process.env.SYNOPIA_CDP_THEME === 'dark' ? 'dark' : 'light';
 const c = await connect();
 const { ev, check, until, key } = c;
@@ -134,16 +135,18 @@ check('the last choice closes card and line, with the toast', await until(`!docu
 check('both decisions stored in state.json', await (async () => { for (let i = 0; i < 40; i++) { try { const st = JSON.parse(fs.readFileSync(path.join(stateDir, 'state.json'), 'utf8')); if (Object.values(st.harness?.decisions || {}).map((d) => d.choice).sort().join() === 'mine,synopia') return true; } catch { /* writing */ } await new Promise((r) => setTimeout(r, 100)); } return false; })());
 await shot('decided');
 
-// 4. a folder's AGENTS.md: compared when its first process starts
+// 4. a folder's AGENTS.md is never compared; your CLAUDE.md, edited meanwhile, is compared again at a process start
 await ev(`document.querySelector('.row[data-id="${B}"]').click()`);
 await until(`__synopia.current() === '${B}' && !!__synopia.mounted()`);
 check('demo-app before its first process: no line', await until(`!!__synopia.rules().frame`) && (await lineText()) === null, String(await lineText()));
+fs.appendFileSync(path.join(claudeDir, 'CLAUDE.md'), `- ${C.notes.theirs}\n`); // line 16, the same rule as AGENTS.md's line 22
 await sendBox('Go on.');
 check('its process starts with the two decisions in its append', await (async () => { for (let i = 0; i < 50; i++) { if (/harness\.append sid=\S+ names=true rules=used decisions=2/.test(fs.readFileSync(path.join(stateDir, 'backend.log'), 'utf8'))) return true; await new Promise((r) => setTimeout(r, 100)); } return false; })());
-check('then the line: 1 point in this folder\'s AGENTS.md', await until(`document.querySelector('#conv .rules-line')?.textContent === 'Rules differ1 point in this folder\\'s AGENTS.mdDecide'`, 8000), String(await lineText()));
+check('then the line: 1 point in your CLAUDE.md', await until(`document.querySelector('#conv .rules-line')?.textContent === 'Rules differ1 point in your CLAUDE.mdDecide'`, 8000), String(await lineText()));
+check('only your CLAUDE.md was compared, not the folder\'s AGENTS.md', JSON.stringify((await rules()).frame.files.map((x) => [x.kind, x.name])) === JSON.stringify([['user', 'CLAUDE.md']]), JSON.stringify((await rules()).frame.files));
 await ev(`document.getElementById('rules-decide').click()`);
 k = await cardInfo();
-check('the folder\'s card: its head and its line 22', k?.why === 'This folder\'s AGENTS.md and Synopia\'s rules disagree' && k.quotes[1][0] === 'This folder\'s AGENTS.md, line 22', JSON.stringify(k));
+check('the new point\'s card: your CLAUDE.md, line 16', k?.why === 'Your CLAUDE.md and Synopia\'s rules disagree' && k.quotes[1][0] === 'Your CLAUDE.md, line 16', JSON.stringify(k));
 
 // 5. the merged wording edited before it is chosen
 await K.j(); await K.j();
@@ -167,7 +170,7 @@ check('/rules lists every finding with its choice', await until(`document.queryS
 k = await cardInfo();
 check('rows: each topic and its choice', JSON.stringify(k.rows) === JSON.stringify(['✓When to commitKeep mine', '✓Running the testsUse Synopia\'s', '✓Where notes goMerged wording']), JSON.stringify(k.rows));
 check('then the clash, the overlap and the effect, one line each', JSON.stringify(k.also) === JSON.stringify(['Your skill greet is hidden in Synopia sessions; the bundled one runs.', 'Your CLAUDE.md line 4 and Synopia\'s rules both say to sign every commit.', 'With Synopia\'s rules, Claude stops at each milestone to run the tests.']), JSON.stringify(k.also));
-check('its head says what was compared', /^Synopia's rules compared with your CLAUDE.md and this folder's AGENTS.md on \d+ \w+$/.test(k.why), k.why);
+check('its head says what was compared', /^Synopia's rules compared with your CLAUDE.md on \d+ \w+$/.test(k.why), k.why);
 await shot('list');
 await K.enter();
 k = await cardInfo();

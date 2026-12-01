@@ -1,14 +1,14 @@
 // assess.ts: the rules assessment on the invented harness fixture and invented rule files, with a fake
 // one-shot query (no model call). The quote checks, the cap, the hash rule (an unseen pair costs one call,
-// a seen one none, a failed one is retried), the user-level skip, the folder's files, name clashes on an
-// invented config tree, decisions and the decided lines in the append, the frame.
+// a seen one none, a failed one is retried), the user-level skip, project files not compared, name clashes
+// on an invented config tree, decisions and the decided lines in the append, the frame.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
-  Assessor, MAX_CONFLICTS, SYSTEM_PROMPT, USER, buildPrompt, clashesOf, conflictKey, folderSources, parseReply, userSource,
+  Assessor, MAX_CONFLICTS, SYSTEM_PROMPT, USER, buildPrompt, clashesOf, conflictKey, parseReply, userSource,
 } from '../src/assess.ts';
 import type { HarnessFrame } from '../src/assess.ts';
 import { DECIDED_HEADING, appendFor, load } from '../src/bundle.ts';
@@ -57,7 +57,7 @@ async function setup(o: { reply?: (p: string) => string | null; mine?: string | 
   const q = fake(o.reply ?? (() => reply([conflict])));
   const frames: HarnessFrame[] = [];
   const lines: string[] = [];
-  const a = new Assessor({ store, bundle: b, claudeDir: claude, home, stateDir: state, sdk: q.sdk, broadcast: (f) => frames.push(f), rootOf: async (cwd) => cwd, log: (e, f = {}) => lines.push([e, ...Object.entries(f).map(([k, v]) => `${k}=${v}`)].join(' ')) });
+  const a = new Assessor({ store, bundle: b, claudeDir: claude, home, stateDir: state, sdk: q.sdk, broadcast: (f) => frames.push(f), log: (e, f = {}) => lines.push([e, ...Object.entries(f).map(([k, v]) => `${k}=${v}`)].join(' ')) });
   return { b, a, q, store, frames, lines, claude, home, state, root };
 }
 
@@ -138,24 +138,16 @@ test('assess: your CLAUDE.md is skipped when it holds the rules, or is missing',
   assert.equal(userSource(t.claude, b), null);
 });
 
-test('assess: a folder\'s CLAUDE.md, .claude/CLAUDE.md and AGENTS.md, then its git root\'s; none over 64 KB or in a protected folder', async () => {
-  const root = tmp('repo'), home = tmp('home');
-  const sub = path.join(root, 'app');
-  fs.mkdirSync(path.join(sub, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(sub, 'AGENTS.md'), '- Only src/.\n');
-  fs.writeFileSync(path.join(sub, '.claude', 'CLAUDE.md'), '- Local.\n');
-  fs.writeFileSync(path.join(root, 'CLAUDE.md'), '- Root.\n');
-  fs.writeFileSync(path.join(root, 'AGENTS.md'), 'x'.repeat(64 * 1024 + 1));
-  const s = folderSources(sub, root, home);
-  assert.deepEqual(s.map((x) => [x.kind, x.name]), [['folder', '.claude/CLAUDE.md'], ['folder', 'AGENTS.md'], ['root', 'CLAUDE.md']]);
-  const docs = path.join(home, 'Documents', 'p');
-  fs.mkdirSync(docs, { recursive: true });
-  fs.writeFileSync(path.join(docs, 'AGENTS.md'), '- Hidden.\n');
-  assert.deepEqual(folderSources(docs, docs, home), [], 'a protected folder is not read');
-  // home's .claude/CLAUDE.md is your CLAUDE.md: counted once, as the user file
-  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
-  fs.writeFileSync(path.join(home, '.claude', 'CLAUDE.md'), '- Mine.\n');
-  assert.deepEqual(folderSources(home, home, home, [path.join(home, '.claude', 'CLAUDE.md')]), []);
+test('assess: a project\'s CLAUDE.md, .claude/CLAUDE.md and AGENTS.md are not compared (2026-12-01)', async () => {
+  const t = await setup({ mine: null });
+  const repo = path.join(t.root, 'repo');
+  fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
+  for (const f of ['AGENTS.md', 'CLAUDE.md', path.join('.claude', 'CLAUDE.md')]) fs.writeFileSync(path.join(repo, f), `- ${THEIRS}\n`);
+  await t.a.folderStarted(repo);
+  await t.a.settled();
+  assert.equal(t.q.calls.length, 0, 'no call');
+  const f = t.a.frame(repo);
+  assert.deepEqual([f.files, f.conflicts, f.comparing, f.failed], [[], [], [], []]);
 });
 
 test('assess: name clashes from the file system: your own copy clashes, a link into the bundle or the same text does not', async () => {
@@ -193,33 +185,22 @@ test('assess: a decision is stored by both quotes, goes into the append, and lap
   assert.deepEqual(t.frames.at(-1)?.conflicts.map((x) => [x.choice, x.text]), [['merged', 'Answer in two lines.']], 'every page told');
   const d = t.store.state.harness.decisions[c.key];
   assert.deepEqual({ ...d, at: 0 }, { choice: 'merged', text: 'Answer in two lines.', ours: OURS, theirs: THEIRS, scope: USER, at: 0 });
-  const lines = t.a.decidedLines('/anywhere');
+  const lines = t.a.decidedLines();
   assert.deepEqual(lines, [`In place of the rule "${OURS}" and the user's \`~/.claude/CLAUDE.md\`'s "${THEIRS}", follow: "Answer in two lines."`]);
   const ap = appendFor(t.b, t.claude, lines);
   assert.equal(ap.decisions, 1);
   assert.ok(ap.text.endsWith(`${DECIDED_HEADING}\n- ${lines[0]}`), ap.text);
   t.a.decide(c.key, 'synopia');
-  assert.match(t.a.decidedLines('/x')[0], /^Where the user's `~\/.claude\/CLAUDE.md` says "Answer at length, with examples.", follow this rule instead: "Answer in one line."$/);
+  assert.match(t.a.decidedLines()[0], /^Where the user's `~\/.claude\/CLAUDE.md` says "Answer at length, with examples.", follow this rule instead: "Answer in one line."$/);
   t.a.decide(c.key, 'mine');
-  assert.match(t.a.decidedLines('/x')[0], /^Where these rules say "Answer in one line.", follow the user's/);
+  assert.match(t.a.decidedLines()[0], /^Where these rules say "Answer in one line.", follow the user's/);
+  // your CLAUDE.md takes in the rules and keeps your line: the decision still goes in, without the rules
+  fs.writeFileSync(path.join(t.claude, 'CLAUDE.md'), `${MINE}\n${t.b.rules}`);
+  const held = appendFor(t.b, t.claude, t.a.decidedLines());
+  assert.deepEqual([held.rules, held.decisions], [false, 1]);
+  assert.ok(held.text.endsWith(`${DECIDED_HEADING}\n- ${t.a.decidedLines()[0]}`), held.text);
   fs.writeFileSync(path.join(t.claude, 'CLAUDE.md'), '# Mine\n\n- Use tabs.\n');
-  assert.deepEqual(t.a.decidedLines('/x'), [], 'its quote is gone');
-});
-
-test('assess: a folder\'s decision holds only in that folder and under it', async () => {
-  const t = await setup({ mine: null });
-  const repo = path.join(t.root, 'repo');
-  fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
-  fs.writeFileSync(path.join(repo, 'AGENTS.md'), `- ${THEIRS}\n`);
-  await t.a.folderStarted(repo);
-  await t.a.settled();
-  const f = t.a.frame(repo);
-  assert.deepEqual(f.conflicts.map((c) => [c.kind, c.name, c.line]), [['folder', 'AGENTS.md', 1]]);
-  assert.deepEqual(f.files.map((x) => [x.kind, x.name]), [['folder', 'AGENTS.md']]);
-  t.a.decide(f.conflicts[0].key, 'synopia');
-  assert.equal(t.a.decidedLines(repo).length, 1);
-  assert.match(t.a.decidedLines(path.join(repo, 'src'))[0], /the project's `..\/AGENTS.md`/);
-  assert.deepEqual(t.a.decidedLines(path.join(t.root, 'other')), []);
+  assert.deepEqual(t.a.decidedLines(), [], 'its quote is gone');
 });
 
 test('assess: the frame says what is being compared while the call runs', async () => {
@@ -237,19 +218,19 @@ test('assess: the frame says what is being compared while the call runs', async 
   assert.equal(t.frames.at(-1)?.conflicts.length, 1);
 });
 
-test('store: the harness section and assessModel load, a wrong entry dropped', () => {
+test('store: the harness section and assessModel load, a wrong entry or a project file\'s dropped', () => {
   const s = normalize({
     settings: { writerModel: 'haiku', assessModel: 'haiku' },
     harness: {
-      assessed: { user: { rules: 'r', file: 'f', at: 1, conflicts: [{ key: 'k', topic: 't', ours: 'o', theirs: 'm', line: 2, why: 'w', merged: 'x' }, { key: 'bad' }], overlaps: [], effects: ['e', 3] }, bad: { rules: 1 } },
-      decisions: { k: { choice: 'mine', ours: 'o', theirs: 'm', scope: 'user', at: 1 }, m: { choice: 'merged', ours: 'o', theirs: 'm', scope: 'user', at: 1 }, x: { choice: 'later', ours: 'o', theirs: 'm', scope: 'user', at: 1 } },
+      assessed: { user: { rules: 'r', file: 'f', at: 1, conflicts: [{ key: 'k', topic: 't', ours: 'o', theirs: 'm', line: 2, why: 'w', merged: 'x' }, { key: 'bad' }], overlaps: [], effects: ['e', 3] }, bad: { rules: 1 }, '/work/demo/AGENTS.md': { rules: 'r', file: 'f', at: 1, conflicts: [], overlaps: [], effects: [] } },
+      decisions: { k: { choice: 'mine', ours: 'o', theirs: 'm', scope: 'user', at: 1 }, p: { choice: 'synopia', ours: 'o', theirs: 'm', scope: '/work/demo/AGENTS.md', at: 1 }, m: { choice: 'merged', ours: 'o', theirs: 'm', scope: 'user', at: 1 }, x: { choice: 'later', ours: 'o', theirs: 'm', scope: 'user', at: 1 } },
     },
   });
   assert.equal(s.settings.assessModel, 'haiku');
   assert.deepEqual(Object.keys(s.harness.assessed), ['user']);
   assert.equal(s.harness.assessed.user.conflicts.length, 1);
   assert.deepEqual(s.harness.assessed.user.effects, ['e']);
-  assert.deepEqual(Object.keys(s.harness.decisions), ['k'], 'a merged choice needs its text; an unknown choice is dropped');
+  assert.deepEqual(Object.keys(s.harness.decisions), ['k'], 'a merged choice needs its text; an unknown choice and a project file\'s decision are dropped');
   assert.equal(normalize({}).settings.assessModel, 'sonnet');
   assert.deepEqual(normalize({}).harness, { assessed: {}, decisions: {} });
 });
