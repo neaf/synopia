@@ -26,6 +26,7 @@
 #   app/web/dev/cdp/run.sh viewswitch  back from a subagent the view renders once (R3.9): one view message, one reset, no other range first, on the earlier transcript
 #   app/web/dev/cdp/run.sh scroll  what you last saw stays put, with a "New since" line above what came (R3.9, R5.12d): away on another session, in a subagent and a shell view, the window hidden, a reload; the line between the last seen and the first unseen item, nothing moves, it stays until you leave; it follows the bottom while you look, with shots
 #   app/web/dev/cdp/run.sh tables  markdown tables in a reply 1000px and 640px wide (R5.10): short cells on one line, numbers right, stated alignment, 11px, rules between rows, inside the reply or scrolling in their box, prose still wraps a long token, with shots
+#   app/web/dev/cdp/run.sh copy    the copy button on a reply's code blocks (R5.10, 2026-12-01), light and dark: shown on hover at the top right, no text moved, a click copies the exact text (a stubbed clipboard), the still check for 1.5 s, Tab and Enter, none on your prompt's block, with shots
 #   app/web/dev/cdp/run.sh stream  a long reply with three tables streamed in small deltas while the view resizes, scrolls and switches: no long task over 200 ms, the page answers within 500 ms, then a reload (R5.10)
 #   app/web/dev/cdp/run.sh sendnow  f, f sends the queued messages now (R9.8): the prompt and the marked queued bands, keep them queued, one sendNow with the draft, the bands land, insert types f, silent with nothing to send; the background route's row reads "in the background", the interrupt route's struck-through "set aside" line (2026-11-26), with shots
 #   app/web/dev/cdp/run.sh agenttools  Synopia's tools for agents (R3.15): a scripted session calls start_session, the permission card, the new session under the caller in its group or a new group, shown only when you look at the caller, Always allow, the step's link, with shots (also in /tmp/synopia-start-session/)
@@ -43,7 +44,7 @@
 # included. Prints "N/M pass" and the failures; exits nonzero on a failure.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-SUITES=(dnd keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
+SUITES=(dnd keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables copy scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
 name="${1:-}"
 
 if [ "$name" = all ]; then
@@ -123,7 +124,7 @@ runCheck "$here/$name.mjs" "$(cat "$state/url")" "$state" "$fix"; code=$?
 case $name in
   menu) echo "picker shot: $state/menu-picker.png" ;; earlier) echo "link shot: $state/earlier-link.png" ;;
   states) echo "shots: $state/states-*.png" ;; files) echo "shot: $state/files-changed.png" ;; steps) echo "shots: $state/steps*.png" ;;
-  extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached|resources) echo "shots: $state/$name-*.png" ;;
+  extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|copy|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached|resources) echo "shots: $state/$name-*.png" ;;
 esac
 if [ "$name" = dnd ]; then stop; start; runCheck "$here/dnd.mjs" "$(cat "$state/url")" "$state" after-restart || code=1; fi
 # the detached check's second phase, always: the job left running is found again after the restart, and it kills what it started

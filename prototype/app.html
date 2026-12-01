@@ -150,6 +150,16 @@
   .md code { color: var(--link); }
   .md pre { margin: 0 0 .85em; padding: 5.5px 9px; background: var(--sub); border: 1px solid var(--line-2); border-radius: 5.5px; white-space: pre-wrap; }
   .md pre code { color: var(--ink); }
+  /* a reply's code block: the copy button over its top right corner, on hover or focus; a still check once copied (R5.10, 2026-12-01) */
+  .md pre { position: relative; }
+  .md pre > .copy { position: absolute; top: 3px; right: 3px; width: 20px; height: 20px; padding: 0; display: grid; place-items: center;
+    background: var(--sub); border: 1px solid var(--line); border-radius: 4px; color: var(--ink-3); cursor: pointer; opacity: 0; }
+  .md pre:hover > .copy, .md pre > .copy:focus-visible, .md pre > .copy.done { opacity: 1; }
+  .md pre > .copy:hover { color: var(--ink); border-color: var(--faint); }
+  .md pre > .copy svg { width: 12px; height: 12px; display: block; }
+  .md pre > .copy .cp-ok, .md pre > .copy.done .cp-i { display: none; }
+  .md pre > .copy.done .cp-ok { display: block; }
+  .md pre > .copy.done { color: var(--green); border-color: var(--green); }
   .md blockquote { margin: 0 0 .85em; padding-left: 2ch; border-left: 2.5px solid var(--line); color: var(--ink-2); }
   .md a { color: var(--link); }
   /* tables: 11px, 1px rules between rows; the renderer marks each column (num, short, prose, c0 the first)
@@ -871,7 +881,17 @@ function fitTables(root) {
   });
 }
 addEventListener("resize", () => fitTables(document));
-function md(src) {
+/* a reply's code block copy button (R5.10, 2026-12-01): two overlapping sheets, a still check once copied */
+const COPY_BUTTON = '<button class="copy" type="button" data-copy title="Copy" aria-label="Copy">'
+  + '<svg class="cp-i" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><path d="M8 4V2.7A1.2 1.2 0 0 0 6.8 1.5H2.7A1.2 1.2 0 0 0 1.5 2.7v4.1A1.2 1.2 0 0 0 2.7 8H4"/></svg>'
+  + '<svg class="cp-ok" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 6.3l2.5 2.5 5.1-5.4"/></svg></button>';
+document.addEventListener("click", e => {
+  const b = e.target.closest?.("[data-copy]"); if (!b) return;
+  navigator.clipboard.writeText(b.closest("pre").querySelector("code").textContent).then(() => {
+    b.classList.add("done"); b.title = "Copied"; clearTimeout(b._done); b._done = setTimeout(() => { b.classList.remove("done"); b.title = "Copy"; }, 1500);
+  });
+});
+function md(src, o = {}) {
   const out = []; const lines = (src || "").split("\n"); let i = 0;
   const inline = s => esc(s)
     .replace(/`([^`]+)`/g, "<code>$1</code>")
@@ -882,7 +902,7 @@ function md(src) {
       (m, pre, url, tail) => `${pre}<a href="${url}" target="_blank" rel="noreferrer">${url}</a>${tail}`)).join("");
   while (i < lines.length) {
     const l = lines[i];
-    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${esc(buf.join("\n"))}</code></pre>`); continue; }
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre>${o.copy ? COPY_BUTTON : ""}<code>${esc(buf.join("\n"))}</code></pre>`); continue; }
     if (/^\s*\|.*\|\s*$/.test(l)) {
       const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
       const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
@@ -1368,11 +1388,11 @@ function itemsHTML(items, sessionBusy, s) {
     if (it.k === "tool") { run.push(it); if (it.patch) turnPatches.push(it.patch); if (it.ts) lastTs = it.ts; continue; }
     if (it.k === "you") { prompt(`${it.images ? `<p class="img">[${it.images} pasted image${it.images > 1 ? "s" : ""}]</p>` : ""}${md(it.text)}`, it.ts); lastTs = it.ts; continue; }
     flush();
-    if (it.k === "claude") out.push(`<div class="ln claude"><span class="g"${markAt(it.ts)}>●</span><div class="md">${md(it.text)}</div></div>`);
+    if (it.k === "claude") out.push(`<div class="ln claude"><span class="g"${markAt(it.ts)}>●</span><div class="md">${md(it.text, { copy: true })}</div></div>`);
     else if (it.k === "report") {
       const first = (it.text.split("\n").find(l => l.trim()) || "Report").replace(/[#*`]/g, "").slice(0, 160);
       const a = s && agentById(s, it.agent);
-      out.push(`<div class="ln agent"><span class="g"${markAt(it.ts)}>${a ? ind(isReview(a) && !reviewed.has(a.id) ? "review" : a.fork ? "s_fork" : "s_sub") : "●"}</span><details class="fold"><summary><span class="name">Report from ${a ? esc(a.description) : "a subagent"}</span>${a ? ` <span class="dim">${took(agentMs(a))}</span>` : ""} <span class="hint">(click to read)</span></summary><div class="body md">${md(it.text)}</div>${a ? `<p><button class="alink" data-agent="${a.id}">Open its transcript</button></p>` : ""}</details></div>`);
+      out.push(`<div class="ln agent"><span class="g"${markAt(it.ts)}>${a ? ind(isReview(a) && !reviewed.has(a.id) ? "review" : a.fork ? "s_fork" : "s_sub") : "●"}</span><details class="fold"><summary><span class="name">Report from ${a ? esc(a.description) : "a subagent"}</span>${a ? ` <span class="dim">${took(agentMs(a))}</span>` : ""} <span class="hint">(click to read)</span></summary><div class="body md">${md(it.text, { copy: true })}</div>${a ? `<p><button class="alink" data-agent="${a.id}">Open its transcript</button></p>` : ""}</details></div>`);
     } else if (it.k === "ask" && it.state === "pending") {
       flushFiles();
       out.push(`<div class="ln waitln"><span class="g"${markAt(it.ts)}>${ind("pause")}</span><div><b>Waiting for you:</b> <span class="dim">${it.kind === "permission" ? `permission to run ${esc(it.cmd || "a command")}` : it.kind === "plan" ? "your approval of the plan above" : `${it.qs.length === 1 ? "a question" : `${it.qs.length} questions`} from Claude`}, in the message panel</span></div></div>`);

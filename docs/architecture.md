@@ -104,7 +104,7 @@ Dev and test only (not loaded in production):
 | `js/main.js` | Entry: wires modules and hooks, the message dispatch, the 1 s ticker, start. |
 | `js/test-api.js` | `window.__synopia`: read-only state getters, ready signal, sent-frame spy, message injection. The page checks use only this plus the DOM. |
 | `js/format.js` | Time and duration formatters, the ticking spans, model label, `still`, a cron schedule in words (`cronWords`). Pure. |
-| `js/md.js` | Markdown as the CLI renders it, and the kind and stated alignment of each table column. Pure. |
+| `js/md.js` | Markdown as the CLI renders it, and the kind and stated alignment of each table column; with `{ copy: true }` (Claude's replies) each code block carries the copy button (2026-12-01, R5.10). Pure. |
 | `js/table-fit.js` | Fits a markdown table in the log to its reply (only the long text wraps, then the first column, then it scrolls in its box), again when the log resizes or a fold opens. |
 | `js/marks.js` | Mark drawing per mark key and the animation phase pin (CON-WK-05). |
 | `js/tween.js` | Layout tweens and the 5 s grace for finished lines. |
@@ -114,7 +114,7 @@ Dev and test only (not loaded in production):
 | `js/runs.js` | Runs (R5.13, R7.1, 2026-11-26): your `!` command and the refresh in one shape (`ownRowHTML` on the `!` band in the transcript, `credsRunHTML` in the dock), their state line; `bgState` and the who sign for the panel; draws only what the backend sent. Claude's Bash and Monitor steps are steps (`transcript.js`). |
 | `js/bg-view.js` | A run's shell view (R7.2): its header, and `titleWithCrumb`, the title line with "‹ <session title>" that every view but Main conversation uses (R5.1), its command, then its output in a terminal (`term.js`, 2026-11-27), earlier output; holds the `output` the page has and feeds it, and the `term` frames, to `term.js`. Every run opens here (2026-11-26): Claude's background shells and monitors (from their card or Past line, read-only), its foreground Bash (from the live line, its result as text), your `!` runs and the refresh (terminals that take keys: `termInput`, `termSize`); the `!` band in the box's place shows the terminal's mode (`runDockHTML`); `termKey` takes normal mode's Esc (to the program), j/k, g/G there (keys.js). |
 | `js/term.js` | The shell view's terminal emulator (2026-11-27): xterm.js 6.0.0 from `vendor/xterm` (ESM build, MIT, pinned; addon-fit 0.11.0), its documented API only. Holds the raw stream the page has per run, draws the one on screen, its theme from the palette (it follows `data-theme`), fit to its box (onSize), keys out (onKeys), Esc as the way out of insert mode, find (`termFind`) and the test API's lines. |
- `js/transcript.js` | The conversation panel (header, log, the box as its last row) and the keyed log: blocks, steps (Claude's Bash and Monitor among them, foreground and background, folded and expanded in place), files changed, earlier link, live line, the sticky queue of queued prompts. |
+ `js/transcript.js` | The conversation panel (header, log, the box as its last row) and the keyed log: blocks, steps (Claude's Bash and Monitor among them, foreground and background, folded and expanded in place), files changed, earlier link, live line, the sticky queue of queued prompts. `copyCode` copies a reply's code block with the web view's `navigator.clipboard.writeText` (2026-12-01, the user: "I want a clipboard/copy button on top right hover for such things so I can paste easily"): the page is the clipboard's one writer, with no backend or shell route. |
 | `js/images.js` | Thumbnails and the image viewer. |
 | `js/preview.js` | File preview pane and find (`findIn`, the page's one matcher). |
 | `js/find.js` | Find in the transcript (R5.12e, R9.9): the ⌘F bar, `find`/`found`, each match's Range from the rendered blocks (an item's block by key, a step's `data-item`), going to a match through `ui-state.js` `jumpTo`, the marks (CSS Custom Highlights `tf-find`, `tf-cur`). |
@@ -365,6 +365,7 @@ Facts the documented surface leaves open are settled by one scripted check and r
 - `permissionMode: 'default'`: every edit and command would stop for you, unlike the terminal.
 - `node-pty` for a run's terminal (2026-11-27): a native module, so a build per Node version and a binary in the app; `script(1)` gives the pty, `stty -f` its size.
 - A hand-written ANSI-to-HTML renderer for shell views (2026-11-27): cursor moves, clears and progress bars need a real emulator; xterm.js's ESM build loads with no build step.
+- A `copy` action that runs `pbcopy`, or a shell message handler, for the code block's copy button (2026-12-01): the web view's own `navigator.clipboard.writeText` works on `http://127.0.0.1` (see docs/WKWebView and AppKit.md), so a second route would be a second way.
 - The SDK's `bridge` and `browser` exports: both need claude.ai Remote Control endpoints, not local sessions.
 
 ## FR to module traceability
@@ -430,6 +431,7 @@ Facts the documented surface leaves open are settled by one scripted check and r
 | FR-VIEW-10 | open.ts |
 | FR-VIEW-10a | md.js, path-links.js, file-refs.ts |
 | FR-VIEW-11 | md.js, table-fit.js |
+| FR-VIEW-11a | md.js, transcript.js (`copyCode`), app.css |
 | FR-VIEW-12 | transcript.ts, cards.ts |
 | FR-VIEW-13 | transcript.js, publisher.ts, state.js |
 | FR-VIEW-14 | publisher.ts, transcripts.ts, transcript.js |

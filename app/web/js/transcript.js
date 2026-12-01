@@ -8,6 +8,7 @@ import * as ui from "./ui-state.js";
 import { openSteps } from "./ui-state.js";
 import { esc, lineHTML, markAt, took, hhmm, day, live, age, until, still, bytes } from "./format.js";
 import { md, parseAnswers, parseNotes, linkText } from "./md.js";
+import { toast } from "./toast.js";
 import { ind, kind } from "./marks.js";
 import { bgOf, bgState, renderRail } from "./rail.js";
 import { shownBg, bgHeaderHTML, titleWithCrumb, bgLogEntries, loadEarlierOutput, syncRunDock, runDockHTML, typesTo, applyStepOutput, leaveRuns } from "./bg-view.js";
@@ -23,7 +24,8 @@ import { fitTables, watchTables } from "./table-fit.js";
 /* ---------- conversation, rendered like the CLI ---------- */
 
 /* a foreground Bash or Agent still running: b, b can send it to the background, and the first b marks it (R9) */
-const isFg = t => !!t.fg && t.state === "running";
+const REPLY = { copy: true }; // Claude's text, a report and the streaming reply: their code blocks have a copy button (R5.10)
+const isFg = t =>!!t.fg && t.state === "running";
 /* such a step named on the live line carries the mark there, and only there: its own row, group row or
    subagent name doesn't (R9.5). Set by logEntries before it renders. */
 let onLive = null;
@@ -357,10 +359,10 @@ export function itemsHTML(items, sessionBusy, s) {
     if (it.k === "waitnote") { const a = s && agentById(s, it.agent); out.push([it.id, `<div class="done retitle waitnote">${a ? esc(a.description) : "A subagent"} is waiting on its own background work${it.n > 1 ? `, ${it.n} times, last at ${hhmm(it.last)}` : ""}</div>`]); continue; }
     /* f, f set the turn aside for your messages (R9.8, 2026-11-26): its live line, as it was, still and struck through */
     if (it.k === "aside") { out.push([it.id, asideHTML(it, s, items)]); continue; }
-    if (it.k === "claude") out.push([it.id, `<div class="ln claude${it.aside ? " aside" : ""}"><span class="g"${markAt(it.ts)}>●</span><div class="md">${md(it.text)}</div></div>`]);
+    if (it.k === "claude") out.push([it.id, `<div class="ln claude${it.aside ? " aside" : ""}"><span class="g"${markAt(it.ts)}>●</span><div class="md">${md(it.text, REPLY)}</div></div>`]);
     else if (it.k === "report") {
       const a = s && agentById(s, it.agent);
-      out.push([it.id, `<div class="ln agent"><span class="g"${markAt(it.ts)}>${a ? ind(a.review ? "review" : a.fork ? "s_fork" : "s_sub") : "●"}</span><details class="fold"><summary><span class="name">Report from ${a ? esc(a.description) : "a subagent"}</span>${a ? ` <span class="dim">${took(agentMs(a))}</span>` : ""} <span class="hint">(click to read)</span></summary><div class="body md">${md(it.text)}</div>${a ? `<p><button class="alink" data-agent="${esc(a.id)}">Open its transcript</button></p>` : ""}</details></div>`]);
+      out.push([it.id, `<div class="ln agent"><span class="g"${markAt(it.ts)}>${a ? ind(a.review ? "review" : a.fork ? "s_fork" : "s_sub") : "●"}</span><details class="fold"><summary><span class="name">Report from ${a ? esc(a.description) : "a subagent"}</span>${a ? ` <span class="dim">${took(agentMs(a))}</span>` : ""} <span class="hint">(click to read)</span></summary><div class="body md">${md(it.text, REPLY)}</div>${a ? `<p><button class="alink" data-agent="${esc(a.id)}">Open its transcript</button></p>` : ""}</details></div>`]);
     } else if (it.k === "ask" && it.state === "pending" && (it.request || sessionBusy)) {
       flushFiles();
       out.push([`wait:${it.id}`, `<div class="ln waitln"><span class="g"${markAt(it.ts)}>${ind("pause")}</span><div><b>Waiting for you:</b> <span class="dim">${it.kind === "permission" ? (it.request.own ? `permission to ${esc(it.request.own.wants)}` : it.request.toolName === "Bash" ? `permission to run ${esc(it.cmd || "a command")}` : `permission to use ${esc(it.request.toolName)} on ${esc(it.cmd)}`) : it.kind === "plan" ? "your approval of the plan above" : `${it.qs.length === 1 ? "a question" : `${it.qs.length} questions`} from Claude`}, ${it.ext ? "asked in another process" : "in the message panel"}</span></div></div>`]);
@@ -586,7 +588,7 @@ function logEntries(s, A) {
   if (hidden > 0) out.push(["earlier", earlierHTML(hidden)]);
   out.push(...itemsHTML(items, A ? !A.finished : s.state.light === "green", s));
   if (!A) out.push(...heldHTML(s));
-  if (!A && s.stream) out.push(["stream", `<div class="ln claude"><span class="g">●</span><div class="md">${md(s.stream)}</div></div>`]);
+  if (!A && s.stream) out.push(["stream", `<div class="ln claude"><span class="g">●</span><div class="md">${md(s.stream, REPLY)}</div></div>`]);
   if (!A) out.push(...sentHTML(s)); // sent while idle: the new turn's prompt, at once, until its record lands
   /* the live line closes the transcript: a message the turn took in from its queue lands above it (R5.5) */
   out.push(["live", liveLine(s, A)]);
@@ -681,9 +683,22 @@ function carryState(from, to) {
     n.hidden = false; to.querySelector(`[aria-controls="${CSS.escape(d.id)}"]`)?.setAttribute("aria-expanded", "true");
   });
 }
+/* A reply's code block copied by its button (R5.10, 2026-12-01): the block's text exactly as shown, then a still
+   check mark for 1.5 s. The web view's own clipboard does it: WKWebView on http://127.0.0.1 is a secure context and
+   a click is a user gesture (docs/WKWebView and AppKit.md, "Page platform facts"). */
+const COPIED_MS = 1500;
+function copyCode(btn) {
+  const text = btn.closest("pre").querySelector("code").textContent;
+  navigator.clipboard.writeText(text).then(() => {
+    btn.classList.add("done"); btn.title = "Copied";
+    clearTimeout(btn._done); btn._done = setTimeout(() => { btn.classList.remove("done"); btn.title = "Copy"; }, COPIED_MS);
+  }, () => toast("Couldn't copy to the clipboard"));
+}
 /* one click handler for the whole view, so redrawn panels need no rebinding */
 conv.addEventListener("click", e => {
-  const rv = e.target.closest(".rail .rv"); // a "To review" card: anywhere on it but "Mark reviewed" goes to the report
+  const cp = e.target.closest("[data-copy]");
+  if (cp) { e.stopPropagation(); copyCode(cp); return; }
+  const rv =e.target.closest(".rail .rv"); // a "To review" card: anywhere on it but "Mark reviewed" goes to the report
   if (rv && !e.target.closest("[data-reviewed]")) { e.preventDefault(); e.stopPropagation(); toReport(rv.querySelector(".rv-open").dataset.agent); return; }
   const t = e.target.closest(".frow .fc, [data-earlier], [data-full], [data-agent],[data-back], [data-back-main], [data-reviewed], [data-bg], [data-unattach], [data-session], #model-label");
   if (!t || t.closest(".qa-card")) return;

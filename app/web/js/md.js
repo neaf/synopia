@@ -28,8 +28,15 @@ export function pathCandidate(text) {
   return s.includes("/") || PATH_EXT.test(s) ? s : null;
 }
 
-/* small markdown renderer: code blocks, headings, lists, quotes, bold, inline code, links */
-export function md(src) {
+/* A reply's code block carries a copy button at its top right (R5.10, 2026-12-01): two overlapping sheets, and a
+   still check mark for 1.5 s once copied. transcript.js copies the block's <code> text on a click. */
+const SHEETS = '<svg class="cp-i" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.2"/><path d="M8 4V2.7A1.2 1.2 0 0 0 6.8 1.5H2.7A1.2 1.2 0 0 0 1.5 2.7v4.1A1.2 1.2 0 0 0 2.7 8H4"/></svg>';
+const CHECK = '<svg class="cp-ok" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.2 6.3l2.5 2.5 5.1-5.4"/></svg>';
+export const COPY_BUTTON = `<button class="copy" type="button" data-copy title="Copy" aria-label="Copy">${SHEETS}${CHECK}</button>`;
+
+/* small markdown renderer: code blocks, headings, lists, quotes, bold, inline code, links. With `o.copy` (Claude's
+   replies) each code block has the copy button. */
+export function md(src, o = {}) {
   const out = []; const lines = (src || "").split("\n"); let i = 0;
   /* Code spans and [text](url) links are cut out of the raw text first and built from escaped parts, so no
      later step runs inside them or their attributes; the rest is escaped, then bold and bare URLs are added. */
@@ -51,7 +58,7 @@ export function md(src) {
   const lines2 = buf => inline(buf.join("\n")).replace(/\n/g, "<br>");
   while (i < lines.length) {
     const l = lines[i];
-    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre><code>${esc(buf.join("\n"))}</code></pre>`); continue; }
+    if (/^```/.test(l)) { const buf = []; i++; while (i < lines.length && !/^```/.test(lines[i])) buf.push(lines[i++]); i++; out.push(`<pre>${o.copy ? COPY_BUTTON : ""}<code>${esc(buf.join("\n"))}</code></pre>`); continue; }
     if (/^\s*\|.*\|\s*$/.test(l)) {
       const rows = []; while (i < lines.length && /^\s*\|/.test(lines[i])) rows.push(lines[i++]);
       const cells = r => r.trim().replace(/^\||\|$/g, "").split("|").map(c => c.trim());
@@ -96,7 +103,7 @@ export function md(src) {
       }
       const tag = ordered ? "ol" : "ul", start = ordered && items[0].n !== 1 ? ` start="${items[0].n}"` : "";
       out.push(`<${tag}${start}>${items.map(it => {
-        const html = md(it.lines.join("\n"));
+        const html = md(it.lines.join("\n"), o);
         const one = /^<p>([\s\S]*)<\/p>$/.exec(html); // a one-paragraph item stays tight
         return `<li>${one && !one[1].includes("<p>") ? one[1] : html}</li>`;
       }).join("")}</${tag}>`); continue;
