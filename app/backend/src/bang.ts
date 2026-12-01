@@ -10,7 +10,8 @@
 // its terminal interrupts it (the pty's SIGINT to its group; an exit of 130 after it reads as stopped by
 // you); kill() (its stop) ends its whole tree (pty.ts stop: SIGCONT to what is stopped, SIGTERM leaves
 // first, SIGKILL 3 s later). It waits for input by
-// pty.ts InputWatch's rule (live run IN-1), and gets its panel card by runs.ts cardAt. The
+// pty.ts InputWatch's rule (live run IN-1), which never makes the session need you (R8.2, 2026-12-01: you
+// started it and know it's there), and gets its panel card by runs.ts cardAt. The
 // command and its output then go to the session in the CLI's format (`<bash-input>`, `<bash-stdout>`,
 // `<bash-stderr>`), joined with "\n" into one user message that starts a turn (R5.13, 2026-11-27:
 // session.ts shareBang, sdk.ts pushBang), so Claude reacts to it without a follow-up of yours.

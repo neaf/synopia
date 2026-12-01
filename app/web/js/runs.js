@@ -34,11 +34,13 @@ function tailOf(out, err) {
   return { out: o.join("\n"), err: e.join("\n"), shown: o.length + e.length };
 }
 
-/* The state line: [mark, words, class, hint]. `ms` how long it ran or runs; `start` for a live timer. */
+/* The state line: [mark, words, class, hint]. `ms` how long it ran or runs; `start` for a live timer. Your run
+   waiting for input reads so quietly with the still shell mark: you started it and know it's there (R8.2,
+   2026-12-01). The refresh waiting for input blocks Claude: red, with the pause mark. */
 const dur = (r) => r.start && r.running ? live(new Date(r.start).toISOString(), nowish - r.start) : r.ms !== null && r.ms !== undefined ? took(r.ms) : "";
 function stateOf(r) {
   const t = dur(r), at = t ? `, ${t}` : "", after = t ? ` after ${t}` : "";
-  if (r.running && r.waiting) return ["pause", `Waits for input${at}`, "waits"];
+  if (r.running && r.waiting) return r.byYou ? ["s_shell", `Waiting for input${at}`, "input"] : ["pause", `Waits for input${at}`, "waits"];
   if (r.running) return ["k_shell", `Running${at}`, "", r.quiet ? "· may wait for input" : ""];
   if (r.end === "stopped") return ["stopped", `Stopped${r.byYou ? " by you" : ""}${after}`, ""];
   if (r.end === "failed") return ["failed", r.exit ? `Exit code ${esc(r.exit)}${after}` : `Failed${after}`, "failed"];

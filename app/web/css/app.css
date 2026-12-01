@@ -229,7 +229,7 @@ body[data-mode="normal"] .tm-i, body[data-mode="insert"] .tm-n, .composer.asking
 .runrow .res.rst > span:last-child, .rst > span:last-child { display: inline-flex; align-items: center; gap: .6ch; }
 .rst .ind { font-size: 10px; }
 .res.waits, .status .res.waits span { color: var(--red); }
-.liveln[data-state="red"] b { color: var(--red); } /* the shell view's live line while its run waits */
+.liveln[data-state="red"] b { color: var(--red); } /* the shell view's live line while the refresh waits */
 .rst .rhint { color: var(--faint); }
 .liveln[data-bg] { cursor: pointer; } /* "Working Bash(…)" opens that run's shell view */
 /* Claude's command line in its shell view (bg-view.js): a grey $ in the gutter, as the permission card's (.qbody .cmd .ps),
@@ -545,7 +545,8 @@ body[data-mode] .composer.asking > .g { color: var(--ink); }
 .who.lock { color: var(--ink-3); font-size: 10px; vertical-align: -1px; }
 .who .ind { font-size: 10px; }
 .r-agent .who { margin-right: 0; }
-/* a card whose run waits for input: the needs-you tint the Main conversation card uses */
+/* the credential refresh's card while it waits for input: the needs-you tint the Main conversation card uses
+   (your own run waiting for input stays untinted, R8.2, 2026-12-01) */
 .card.waits { background: var(--red-bg, #FFEBE9); border-color: var(--red-line, #FFCECB); }
 .card.waits .m { color: var(--red); }
 .kid:not(:last-child) > .tg::after { content: ""; position: absolute; left: 0; top: 28px; width: 11px; border-top: 1px solid var(--guide); }

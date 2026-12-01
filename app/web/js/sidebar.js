@@ -38,12 +38,13 @@ function subLines(s) {
   return mainTree(s).flatMap(x => lines(x, 0)).join("");
 }
 /* one sub-line: an item of the tree at its depth, its mark and its name only. No timer and no state word: the mark
-   carries the state, the pause mark for a run that waits for input, the still kind mark for one that waits
+   carries the state, the pause mark for the refresh waiting for input, the still kind mark for one that waits and
+   for your run waiting for input, "Waiting for input" on hover (R8.2, 2026-12-01)
    (2026-11-27, the user: "First subagent is saying waiting -> I know spinner is not moving. Let's remove all the times.") */
 function subLine(x, depth) {
   const k = kindKey(x), at = depth ? ` style="--depth:${depth}"` : "";
-  const mark = x.cron ? ind("s_cron") : x.waits ? ind("pause") : x.waiting ? ind("s_" + k) : x.running ? ind("k_" + k) : `${ind(bgMarkKey(x))}${ind("s_" + k)}`;
-  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${x.detached ? ` title="Detached process"` : x.agent && x.agent.noReport ? ` title="Ended without a report"` : ""}${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
+  const mark = x.cron ? ind("s_cron") : x.waits ? ind("pause") : x.waiting || x.input ? ind("s_" + k) : x.running ? ind("k_" + k) : `${ind(bgMarkKey(x))}${ind("s_" + k)}`;
+  return `<span class="r-agent kc-${k}${x.waits ? " waits" : ""}${x.input ? " input" : ""}" data-line="${x.cron ? "" : x.agent ? "a:" : "b:"}${esc(x.key)}"${x.input ? ` title="Waiting for input"` : x.detached ? ` title="Detached process"` : x.agent && x.agent.noReport ? ` title="Ended without a report"` : ""}${at}><i class="el"></i>${mark} <b class="kw">${whoHTML(x.who)}${esc(x.name)}</b></span>`;
 }
 /* the row's state words, as in the status storyboard: working ones without an age, the rest with one. A command that
    runs has its timer, from its start (status.ts commandOf); resting ("Waiting", "Idle") has no age (R8.2, 2026-11-27) */
