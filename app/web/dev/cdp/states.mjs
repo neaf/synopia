@@ -14,7 +14,8 @@ await c.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 760, de
 await c.load(url, `document.querySelectorAll('#groups .row').length >= ${want0}`); // every row in
 const row = (p) => ev(`(() => { const r = document.querySelector('.row[data-id^="${p}"]'); return r && { state: r.dataset.state, word: r.querySelector('.r-state').textContent.trim(), mark: r.querySelector('.r-side').innerHTML }; })()`);
 const want = [
-  ['a1a1', 'green', /^Thinking, 1 message queued$/, 'mk-0550AE', 'Your message is queued'],
+  // the mark shows only what the agent does, never the queue: the plain arc; the count is in the words (R8.2, 2026-12-02)
+  ['a1a1', 'green', /^Thinking, 1 queued$/, 'class="k rot"', 'Your message is queued'],
   ['b2b2', 'green', /^Compacting context$/, 'class="cr"', 'Summing up the conversation'],
   ['c3c3', 'amber', /^Retrying, attempt 3 of 10, in \d+s$/, 'class="rl"', 'Rate limited (HTTP 429) · retrying in'],
   ['d4d4', 'red', /^Needs you, sign-in expired, \d+ min$/, 'class="bars"', null],
@@ -38,6 +39,12 @@ for (const [p, state, word, mark, line] of want) {
   check(`${p}: row word`, word.test(r?.word ?? ''), JSON.stringify(r?.word));
   check(`${p}: row mark`, (r?.mark ?? '').includes(mark), (r?.mark ?? '').slice(0, 120));
   await ev(`document.querySelector('.row[data-id^="${p}"]').click()`); await sleep(1000);
+  if (p === 'a1a1') {
+    // the sidebar's, the Main conversation card's and the live line's marks: none in the queue's blue
+    const q = await ev(`(() => { const s = document.querySelector('.row[data-id^="a1a1"] .r-state'), marks = [...document.querySelectorAll('.row[data-id^="a1a1"] .r-side .ind, .rail .main-row > .ind, #log .liveln > .g .ind')];
+      return { marks: marks.length, blue: marks.filter(e => e.innerHTML.includes('mk-0550AE')).length, sw: s.scrollWidth, cw: s.clientWidth }; })()`);
+    check(`${p}: no mark has a queued centre with a message queued, and "1 queued" is whole on the line`, q.marks >= 2 && q.blue === 0 && q.sw <= q.cw, JSON.stringify(q));
+  }
   if (line === false) {
     const f6 = await ev(`(() => { const r = document.querySelector('.row[data-id^="${p}"]'), moving = e => e ? e.getAnimations({ subtree: true }).filter(a => a.playState === 'running').length : -1;
       return { live: !!document.querySelector('#log .liveln'), count: document.querySelector('.rail .main-row .m')?.textContent || '', word: document.querySelector('.rail .main-row .w')?.textContent || '', main: moving(document.querySelector('.rail .main-row > .ind')), side: moving(r.querySelector('.r-side')),

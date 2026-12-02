@@ -478,7 +478,7 @@ const show = (status: Status, f: Partial<StateFacts> = {}, detail: StatusDetail 
 
 test('state: each status has its light, tone, word and mark (R8.2)', () => {
   assert.deepEqual(show('busy'), ['green', 'green', 'Thinking', 'work']);
-  assert.deepEqual(show('busy', {}, { queued: 2 }), ['green', 'green', 'Thinking', 'queued']);
+  assert.deepEqual(show('busy', {}, { queued: 2 }), ['green', 'green', 'Thinking', 'work'], 'the mark never shows the queue (2026-12-02)');
   assert.deepEqual(show('compacting'), ['green', 'green', 'Compacting', 'compact']);
   assert.deepEqual(show('retrying'), ['green', 'amber', 'Retrying', 'ratelimit']);
   assert.deepEqual(show('retrying', {}, { retry: { attempt: 4, max: 10, at: 0, text: 'x' } }), ['green', 'amber', 'Retrying, attempt 4 of 10', 'ratelimit']);
@@ -516,7 +516,7 @@ test('state: stopped by you is the stop marker on your turn, not a turned-down t
 test('state: thinking while the main turn waits on the model, running a command once its Bash step has run 3 s (R8.2, 2026-11-27)', () => {
   const command = { id: 'b1', since: 7, obj: 'Remove the worktree' };
   assert.deepEqual(show('busy', { command }), ['green', 'green', 'Running a command', 'k_shell']);
-  assert.deepEqual(show('busy', { command }, { queued: 1 }), ['green', 'green', 'Running a command', 'queued'], 'a queued message keeps the blue centre, a command running too');
+  assert.deepEqual(show('busy', { command }, { queued: 1 }), ['green', 'green', 'Running a command', 'k_shell'], 'a queued message leaves the shell mark (2026-12-02)');
   assert.deepEqual(sessionState({ status: 'busy', at: 0 }, facts({ command: { ...command, agent: 'Draft the notes' } })).command, { ...command, agent: 'Draft the notes' });
   assert.deepEqual(show('compacting', { command }), ['green', 'green', 'Compacting', 'compact'], 'a phase of the turn wins');
   assert.deepEqual(show('stale', { command }), ['green', 'grey', 'No updates', 'stale']);

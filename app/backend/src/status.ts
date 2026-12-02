@@ -38,8 +38,7 @@
 // shell mark and "Running a command, <time>" (commandOf). Its time counts from the SDK's tool_progress (the
 // elapsed seconds, so it starts at your Allow once), else from its tool_use; publisher.ts flushes again when
 // the step reaches COMMAND_MS. 2026-11-27: the command's `id` is its step's, whose expanded state line takes the
-// shell mark too; a queued message keeps the blue-centred mark (`queued`) over the shell mark, while the live line
-// keeps the shell mark; and while the model, not a step, has the turn, `detail.phase` says what it does (Phase).
+// shell mark too; and while the model, not a step, has the turn, `detail.phase` says what it does (Phase).
 // Background work (requirements R8.2, 2026-11-27; it replaces 2026-11-26's "your turn whatever runs in the
 // background"): with the main turn over and Claude's background work running (subagents, forks, background
 // shells, monitors), or a job that ended with a report Claude hasn't read yet, the session rests. While work runs
@@ -550,8 +549,9 @@ function sameDetail(a: StatusDetail, b: StatusDetail): boolean {
 //            replaces "Idle, N running in the background"), "Idle" (a report unread), "Your turn", "Stopped", "Failed", or the turn's phase ("No updates", "Retrying, attempt
 //            4 of 10", "Compacting", "Refreshing credentials…"). "Needs you, sign-in expired": signed out
 //            (2026-11-26). Your `!` command waiting for input changes none of these (R8.2, 2026-12-01).
-//   mark     the session mark's key (marks.js): `k_shell` while a command runs, `queued` over it with a message
-//            queued, `s_agent` (the still agent mark) while resting (2026-11-27).
+//   mark     the session mark's key (marks.js): `k_shell` while a command runs, `s_agent` (the still agent mark)
+//            while resting (2026-11-27). It shows only what the agent does, never a queue: queued messages are in
+//            the words only (R8.2, 2026-12-02; the blue-centred `queued` mark is gone).
 //   command  the Bash step the main turn waits on, once it has run COMMAND_MS (commandOf): its start (ms), its
 //            description, and the foreground subagent that runs it; null otherwise.
 //   background  how many of Claude's background jobs run (backgroundOf), whatever the status.
@@ -620,8 +620,8 @@ export function sessionState(e: { status: Status; at: number; detail?: StatusDet
       : resting ? (live ? 'Waiting' : 'Idle')
         : status === 'failed' ? 'Failed' : stopped ? 'Stopped' : 'Your turn';
   const tone: Light | 'grey' = light === 'red' ? 'red' : status === 'retrying' ? 'amber' : status === 'stale' || resting ? 'grey' : light;
-  // a message queued keeps the blue centre, while a command runs too (2026-11-27): the live line keeps the shell mark
-  const mark = light === 'red' ? 'pause' : phase ? phase.mark : light === 'green' ? (detail.queued ? 'queued' : command ? 'k_shell' : 'work')
+  // the mark says what the agent does, never whether messages are queued (2026-12-02)
+  const mark = light === 'red' ? 'pause' : phase ? phase.mark : light === 'green' ? (command ? 'k_shell' : 'work')
     : resting ? 's_agent' : status === 'failed' ? 'failed' : 'stopped';
   return { status, since: e.at, detail, light, tone, word, mark, command, background: running, resting, stopped, needsYou, review: f.review, driven: f.driven };
 }

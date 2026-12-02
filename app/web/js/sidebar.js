@@ -51,7 +51,8 @@ function subLine(x, depth) {
 function rowWord(s) {
   const st = s.state, d = st.detail, n = d.queued;
   if (st.light === "red") return `${esc(st.word)}, ${age(st.since)}`;
-  const queued = n ? `, ${esc(n)} message${n > 1 ? "s" : ""} queued` : "";
+  /* the queue is in these words only, never in the mark, short so the line stays whole (R8.2, 2026-12-02) */
+  const queued = n ? `, ${esc(n)} queued` : "";
   if (st.command) return `${esc(st.word)}, ${cmdTimer(st.command)}${queued}`;
   if (st.resting) return esc(st.word);
   if (st.status === "busy") return `${esc(st.word)}${queued}`;

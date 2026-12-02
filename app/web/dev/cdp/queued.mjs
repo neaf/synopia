@@ -123,8 +123,9 @@ const rule = await ev(`(() => { const l = document.querySelector('#log .liveln')
 check('the live line is on a 1px rule edge to edge through its middle, taking no space', rule.pos === 'absolute' && rule.h === '1px' && rule.bg === await ev(varColor('--line'))
   && Math.abs(rule.from) <= 0.5 && Math.abs(rule.to) <= 0.5 && Math.abs(rule.lineH) <= 0.5 && Math.abs(rule.mid) <= 0.01 && rule.under.every((x) => x === rule.panel), JSON.stringify(rule));
 check('the live line keeps its word (the Bash has run past 3 s: Running), without the "queued" sentence', await ev(`(() => { const l = document.querySelector('#log .liveln'); return /^Running Bash/.test(l.textContent) && !/queued/i.test(l.textContent); })()`), await ev(`document.querySelector('#log .liveln')?.textContent`));
-check('the sidebar says how many wait beside the running command, and keeps the blue queued centre (2026-11-27)', await ev(`(() => { const r = document.querySelector('.row[data-id="${A}"]'), m = r.querySelector('.r-side');
-  return /Running a command, \\d+(m \\d+)?s, 2 messages queued/.test(r.textContent) && m.innerHTML.includes('fill="var(--mk-0550AE)"') && !!m.querySelector('.rot') && !m.querySelector('.bounce'); })()`),
+// the mark shows only what the agent does, the queue is in the words, whole (R8.2, 2026-12-02)
+check('the sidebar says how many wait beside the running command, unclipped, and its mark is the moving shell mark, no queued centre', await ev(`(() => { const r = document.querySelector('.row[data-id="${A}"]'), m = r.querySelector('.r-side'), s = r.querySelector('.r-state');
+  return /^Running a command, \\d+(m \\d+)?s, 2 queued$/.test(s.textContent.trim()) && s.scrollWidth <= s.clientWidth && !m.innerHTML.includes('mk-0550AE') && !m.querySelector('.rot') && !!m.querySelector('.bounce'); })()`),
   await ev(`document.querySelector('.row[data-id="${A}"]').textContent`));
 check('the live line keeps the shell mark beside the queue', await ev(`!!document.querySelector('#log .liveln.cmd > .g .bounce')`));
 // the running step, expanded (R5.6, 2026-11-27): its state line starts with the moving shell mark, the note says how to watch it
