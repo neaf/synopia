@@ -11,12 +11,14 @@ import { WebSocket } from 'ws';
 import { CodeHasher, IdleExit, UpdateCheck, codeHash, successorArgs } from '../src/daemon.ts';
 import { acquireLock, isLive, lockOwner, readDaemonInfo, writeDaemonInfo } from '../src/daemon-files.ts';
 import type { DaemonInfo } from '../src/daemon-files.ts';
-import { backendCopy, connectPage, scripted, shellDaemon, waitFor as until, watchDaemonJson } from './daemon-harness.ts';
+import { backendCopy, connectPage, own, scripted, shellDaemon, waitFor as until, watchDaemonJson } from './daemon-harness.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'synopia-daemon-'));
 const MAIN = new URL('../src/main.ts', import.meta.url).pathname;
 const NODE_FLAGS = ['--experimental-strip-types', '--disable-warning=ExperimentalWarning'];
 const TOKEN = 'a'.repeat(64);
+// isLive is false when `ps` doesn't answer within its 2 s (unknown, on a loaded machine): a live daemon is asked again
+const liveSoon = async (i: DaemonInfo) => { for (let n = 0; n < 5; n++) if (await isLive(i)) return true; return false; };
 const info = (o: Partial<DaemonInfo> = {}): DaemonInfo => ({ pid: 4242, procStart: 'Tue Nov 24 10:00:00 2026', port: 4717, token: TOKEN, version: '0.1.0', code: '0123456789abcdef', v: 1, ...o });
 
 test('idle exit: only after the timeout with no page and nothing running', () => {
@@ -210,7 +212,7 @@ async function hello(i: DaemonInfo): Promise<{ ws: WebSocket; hello: Record<stri
 }
 
 function daemon(dir: string, extra: string[] = []) {
-  return spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, ...scripted(), ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
+  return spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', own(dir), ...scripted(), ...extra], { stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 test('the daemon writes daemon.json, answers ping and badge, and ends on POST /api/stop', async (t) => {
@@ -224,7 +226,7 @@ test('the daemon writes daemon.json, answers ping and badge, and ends on POST /a
   assert.equal(i.handover, undefined);
   assert.equal(statSync(dir).mode & 0o777, 0o700);
   assert.equal(statSync(join(dir, 'daemon.json')).mode & 0o777, 0o600);
-  assert.equal(await isLive(i), true);
+  assert.equal(await liveSoon(i), true);
   const api = (p: string, init?: RequestInit) => fetch(`http://127.0.0.1:${i.port}/api/${p}?token=${i.token}`, init);
   assert.deepEqual(await (await api('ping')).json(), { ok: true, pid: d.pid, code: i.code, v: i.v });
   assert.equal(i.code, await codeHash(new URL('..', import.meta.url).pathname), 'the code it runs');
@@ -264,7 +266,7 @@ test('a stopping daemon sends the pages nothing after the router refused: no car
 });
 
 test('the daemon outlives a closed stdin and ends itself when idle', async () => {
-  const dir = tmp();
+  const dir = own(tmp());
   // The real SDK over an empty claude dir: nothing open, nothing running (the fixture script's cards would hold it).
   const d = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, '--claude-dir', tmp(), '--exit-idle-ms', '800'], { stdio: ['pipe', 'ignore', 'ignore'] });
   const guard = setTimeout(() => d.kill('SIGKILL'), 15_000);
@@ -284,7 +286,7 @@ test('a stale daemon.json is replaced by the next daemon', async () => {
   writeDaemonInfo(dir, info({ pid: spawnSync(process.execPath, ['-e', '0']).pid! }));
   const d = daemon(dir);
   const i = await waitFor(() => { const r = readDaemonInfo(dir); return r?.pid === d.pid ? r : null; });
-  assert.equal(await isLive(i), true);
+  assert.equal(await liveSoon(i), true);
   d.kill('SIGTERM');
   await once(d, 'exit');
 });
@@ -311,7 +313,7 @@ test('an uncaught error writes state.json first, removes daemon.json and exits 1
 });
 
 test('POST /api/restart hands over to a new daemon on the same state folder, through daemon.json handover', async () => {
-  const dir = tmp();
+  const dir = own(tmp());
   // The real SDK over an empty claude dir: nothing runs. Its stdout and stderr are daemon.log,
   // as the shell starts it. The new daemon is detached: killed below.
   const log = openSync(join(dir, 'daemon.log'), 'a');
@@ -339,7 +341,7 @@ test('POST /api/restart hands over to a new daemon on the same state folder, thr
     const again = await hello(n);
     assert.deepEqual((again.hello.ui as { openList: unknown }).openList, { filter: 'handover' });
     again.ws.close();
-    assert.equal(await isLive(n), true);
+    assert.equal(await liveSoon(n), true);
     assert.notEqual(n.token, i.token);
     assert.equal(n.code, i.code);
     assert.equal(lockOwner(dir), n.pid, 'the new daemon holds the lock');

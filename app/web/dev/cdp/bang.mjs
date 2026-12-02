@@ -387,7 +387,8 @@ check('the mid-turn ! stays in place, once, nothing left at the end', o.before &
   check('and back', JSON.stringify((await tb()).slice(0, 2)) === JSON.stringify(ANS[was]), JSON.stringify(await tb()));
   await shot('bang-terminal.png');
   await back();
-  // Esc: one goes to normal mode; one in normal mode reaches the program as ESC (it reads one byte, raw)
+  // Esc: one goes to normal mode; one in normal mode reaches the program as ESC (it reads one byte, raw).
+  // macOS's /usr/bin/od pads its column with spaces, GNU od (coreutils first on PATH) doesn't: any spacing.
   rid = await termRun(`stty -icanon -echo; echo ready; b=$(dd bs=1 count=1 2>/dev/null | od -An -tx1); echo "byte [$b]"`, 'ready');
   await key('i', { code: 'KeyI', vk: 73 });
   await c.until(`__synopia.term()?.focused === true && __synopia.mode() === 'insert'`, 2000);
@@ -395,7 +396,7 @@ check('the mid-turn ! stays in place, once, nothing left at the end', o.before &
   await esc();
   check('one Esc in insert mode goes to normal mode and sends nothing', await c.until(`__synopia.mode() === 'normal' && __synopia.term()?.focused === false`, 2000) && (await ev(`__synopia.sent('termInput').length`)) === 0);
   await esc();
-  check('an Esc in normal mode reaches the program as ESC, and the view stays in normal mode', await c.until(`/byte \\[ ?1b\\]/.test((__synopia.term()?.lines || []).join('\\n'))`, 4000) && (await ev(`__synopia.mode()`)) === 'normal' && !(await ev(`!!document.querySelector('.composer.asking')`)), await lines());
+  check('an Esc in normal mode reaches the program as ESC, and the view stays in normal mode', await c.until(`/byte \\[\\s*1b\\s*\\]/.test((__synopia.term()?.lines || []).join('\\n'))`, 4000) && (await ev(`__synopia.mode()`)) === 'normal' && !(await ev(`!!document.querySelector('.composer.asking')`)), await lines());
   await ended(rid);
   await back();
   // the size: the pty starts at the terminal's, and a resize of the view reaches it

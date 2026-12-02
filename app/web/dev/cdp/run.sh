@@ -49,14 +49,39 @@ here="$(cd "$(dirname "$0")" && pwd)"
 SUITES=(dnd gap grouporder keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables copy scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
 name="${1:-}"
 
+# Each run's time limit in seconds: past it the run stops its check and its teardown runs, and it fails with
+# "FAIL timeout", so one hang can't stall the whole run. 180 s for a check; a check that runs past about 2 minutes on
+# a loaded machine gets its own limit here (docs/Page checks.md "Time limits").
+limitOf() {
+  case $1 in
+    detached|memory) echo 600 ;;
+    creds|find|harness|mcp|schedule|resources|bang) echo 360 ;;
+    *) echo 180 ;;
+  esac
+}
+
 if [ "$name" = all ]; then
   logs="$(mktemp -d "${TMPDIR:-/tmp}/synopia-cdp-all.XXXXXX")"
   failed=0; fails=""
   # SYNOPIA_CDP_JOBS suites at a time (default 4): each run has its own Chrome, backend and state
   jobs="${SYNOPIA_CDP_JOBS:-4}"
+  # one suite: its run stops itself at its limit; one that doesn't (stuck in a step a signal waits for) is
+  # SIGKILLed 60 s later, and whatever still names its state or profile folder (its backend, its Chrome) with it
+  one() {
+    local s=$1 dirs="$logs/$s.dirs" lim; lim=$(( $(limitOf "$1") + 60 ))
+    SYNOPIA_CDP_DIRS="$dirs" "$here/run.sh" "$s" > "$logs/$s.log" 2>&1 & local p=$!
+    ( exec 2>/dev/null; sleep "$lim" && kill -0 "$p" || exit 0
+      echo "FAIL timeout: killed past ${lim}s" >> "$logs/$s.log"; kill -9 "$p" 2>/dev/null
+      while read -r d; do [ -n "$d" ] && pkill -9 -f -- "$d" 2>/dev/null; done < "$dirs" ) & local w=$!
+    # the whole run stopped: this run's teardown first, and no watchdog left sleeping
+    trap 'kill -TERM "$p" 2>/dev/null; wait "$p"; pkill -P "$w" 2>/dev/null; kill "$w" 2>/dev/null; exit 130' INT TERM
+    wait "$p"; echo $? > "$logs/$s.code"
+    pkill -P "$w" 2>/dev/null; kill "$w" 2>/dev/null; wait "$w" 2>/dev/null
+  }
+  trap 'pkill -TERM -P $$; wait; exit 130' INT TERM
   for s in "${SUITES[@]}"; do
     while [ "$(jobs -rp | wc -l)" -ge "$jobs" ]; do sleep 0.2; done
-    ( "$here/run.sh" "$s" > "$logs/$s.log" 2>&1; echo $? > "$logs/$s.code" ) &
+    one "$s" &
   done
   wait
   printf '%-10s %s\n' check result
@@ -83,19 +108,31 @@ fix="$(cd "$here/../../../backend/test/fixtures/claude" && pwd)"
 [ "$name" = rail ] && fix="$fix-rail"
 state="$(mktemp -d "${TMPDIR:-/tmp}/synopia-cdp-state.XXXXXX")"
 profile="$(mktemp -d "${TMPDIR:-/tmp}/synopia-cdp-chrome.XXXXXX")"
+# under run.sh all: the folders a process of this run names, for a sweep if this run has to be SIGKILLed
+[ -n "${SYNOPIA_CDP_DIRS:-}" ] && printf '%s\n' "--state-dir $state" "--user-data-dir=$profile" > "$SYNOPIA_CDP_DIRS"
 
-# teardown: only this run's backend (its latest pid, after restarts) and this run's Chrome and its helpers
+# teardown: only this run's backend (its latest pid, after restarts) and this run's Chrome and its helpers, then
+# any process still naming this run's state folder (a backend a check started, one left by a failed restart)
 stopPid() { local p=$1; [ -n "$p" ] || return 0; kill "$p" 2>/dev/null || return 0; for _ in $(seq 50); do kill -0 "$p" 2>/dev/null || return 0; sleep 0.1; done; kill -9 "$p" 2>/dev/null; }
-check=""
+check=""; dog=""
 cleanup() {
+  trap '' INT TERM # a second signal (Ctrl-C twice, the time limit) never cuts the teardown short
+  [ -n "$dog" ] && { pkill -P "$dog" 2>/dev/null; kill "$dog" 2>/dev/null; }
   stopPid "$check"
   stopPid "$(cat "$state/pid" 2>/dev/null)"
+  pkill -9 -f -- "--state-dir $state" 2>/dev/null
+  # jobs a check started to outlive its backend (detached's `nohup` jobs): each pid, and what runs under it
+  while read -r j; do [ "${j:-0}" -gt 1 ] 2>/dev/null && { pkill -9 -P "$j" 2>/dev/null; kill -9 "$j" 2>/dev/null; }; done < <(cat "$state/jobs.pids" 2>/dev/null)
   stopPid "$(cat "$profile/pid" 2>/dev/null)"
   pkill -9 -f -- "--user-data-dir=$profile" 2>/dev/null
   rm -rf "$profile"
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
+# its time limit (limitOf): a TERM to this run, so the teardown above runs
+limit="${SYNOPIA_CDP_LIMIT:-$(limitOf "$name")}"
+# (only a sleep that ran out goes on: one the teardown killed ends the watchdog)
+( exec 3>&2 2>/dev/null; sleep "$limit" && { echo "FAIL timeout: $name ran past ${limit}s" >&3; kill -TERM $$; } ) & dog=$!
 
 if [ "$name" = viewswitch ]; then fix="$state/claude"; node "$here/earlier.mjs" make "$fix" || exit 1; fi
 if [ "$name" = earlier ] || [ "$name" = images ] || [ "$name" = background ] || [ "$name" = close ] || [ "$name" = titles ] || [ "$name" = queued ] || [ "$name" = bang ] || [ "$name" = folders ] || [ "$name" = scroll ] || [ "$name" = stream ] || [ "$name" = agenttools ] || [ "$name" = sendnow ] || [ "$name" = mcp ] || [ "$name" = creds ] || [ "$name" = find ] || [ "$name" = harness ] || [ "$name" = schedule ] || [ "$name" = detached ] || [ "$name" = memory ]; then fix="$state/claude"; node "$here/$name.mjs" make "$fix" || exit 1; fi

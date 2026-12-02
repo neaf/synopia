@@ -18,6 +18,8 @@ const MiB = 1024 * 1024, GiB = 1024 * MiB;
 const START = 'Mon Nov 30 12:00:00 2026';
 const row = (pid: number, ppid: number, start = START): Row => ({ pid, ppid, stat: 'S', start });
 const pri = (pid: number) => Number(execFileSync('/bin/ps', ['-o', 'pri=', '-p', String(pid)], { encoding: 'utf8' }).trim());
+// setBackground is null when taskpolicy didn't end within its 2 s (unknown, on a loaded machine): asked again, as resources.ts does on its next walk
+const bg = async (pid: number, on: boolean) => { for (let n = 0; n < 5; n++) { const r = await setBackground(pid, on); if (r !== null) return r; } return null; };
 
 // ---------- macOS facts, settled on this machine (docs/macOS.md) ----------
 
@@ -54,24 +56,28 @@ test('footprint on processes this test started: each pid by --pid, a gone one le
 
 test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a child forked later inherits it', async () => {
   const dir = tmp(), kid = path.join(dir, 'kid');
-  // a shell that forks its child only after it was put in the background state
-  const sh = spawn('/bin/sh', ['-c', `sleep 0.6; sleep 30 & echo $! > '${kid}'; wait`], { stdio: 'ignore' });
+  // a shell that forks its child only when told, after it was put in the background state (a fixed sleep
+  // raced taskpolicy on a loaded machine: the child came first). `read` is a builtin: nothing forks before.
+  const sh = spawn('/bin/sh', ['-c', `read _; sleep 30 & echo $! > '${kid}'; wait`], { stdio: ['pipe', 'ignore', 'ignore'] });
   const p = sh.pid as number;
   try {
-    await wait(150);
     const before = pri(p);
-    assert.equal(await setBackground(p, true), true);
-    assert.equal(await setBackground(p, true), true, 'again: still fine');
+    assert.equal(await bg(p, true), true);
+    assert.equal(await bg(p, true), true, 'again: still fine');
     assert.ok(pri(p) < before, `lower priority in the background state (${before} to ${pri(p)})`);
-    await wait(900);
+    sh.stdin?.write('go\n');
+    for (const end = Date.now() + 120_000; !(fs.existsSync(kid) && fs.readFileSync(kid, 'utf8').endsWith('\n'));) {
+      if (Date.now() > end) throw new Error('the shell never forked its child');
+      await wait(20);
+    }
     const k = Number(fs.readFileSync(kid, 'utf8'));
     assert.ok(pri(k) < before, 'the child forked after inherits it');
-    assert.equal(await setBackground(p, false), true);
+    assert.equal(await bg(p, false), true);
     assert.equal(pri(p), before, '-B: back');
     assert.ok(pri(k) < before, '-B on the parent leaves the child as it was');
-    assert.equal(await setBackground(k, false), true);
+    assert.equal(await bg(k, false), true);
     assert.equal(pri(k), before, 'each pid needs its own call');
-    assert.equal(await setBackground(999_999, true), false, 'a gone pid: exit 70');
+    assert.equal(await bg(999_999, true), false, 'a gone pid: exit 70');
     try { process.kill(k, 'SIGKILL'); } catch { /* gone */ }
   } finally {
     sh.kill('SIGKILL');

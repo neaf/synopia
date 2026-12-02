@@ -18,7 +18,10 @@ import { records, writeScript, keyTable, shot as shotTo } from './helpers.mjs';
 const S = 'd7d7d7d7-0000-4000-8000-0000000000d1';
 const CWD = '/tmp/synopia-detached';
 const { you, said } = records(CWD);
-const files = (stateDir) => ({ log: path.join(stateDir, 'detached-measure.log'), started: path.join(stateDir, 'detached-started'), pids: path.join(stateDir, 'detached-pids.json') });
+const files = (stateDir) => ({ log: path.join(stateDir, 'detached-measure.log'), started: path.join(stateDir, 'detached-started'), pids: path.join(stateDir, 'detached-pids.json'),
+  // each job's pid as its call started it: run.sh's teardown kills these whatever happened (a run cut short by its
+  // time limit, or a shell where `ps` shows no environment, so the mark below finds nothing)
+  jobs: path.join(stateDir, 'jobs.pids') });
 // the commands as Claude would run them; the first writes a line a second, so its view grows
 const MEASURE = `sh -c 'echo measuring; i=0; while [ $i -lt 600 ]; do i=$((i+1)); echo "step $i"; sleep 1; done'`;
 const QUIET = 'sleep 600';
@@ -37,8 +40,8 @@ if (process.argv[2] === 'make') {
   // the steps play again after the restart: the marker files keep the jobs to one start. Seconds apart, as Claude's
   // calls one after another are: a start window is whole seconds (detached.ts)
   const steps = [
-    { after: 500, description: M_NAME, bash: `[ -e '${f.started}-m' ] || { touch '${f.started}-m'; nohup ${MEASURE} > '${f.log}' 2>&1 & }` },
-    { after: 3000, description: Q_NAME, bash: `[ -e '${f.started}-q' ] || { touch '${f.started}-q'; nohup ${QUIET} > /dev/null 2>&1 & }` },
+    { after: 500, description: M_NAME, bash: `[ -e '${f.started}-m' ] || { touch '${f.started}-m'; nohup ${MEASURE} > '${f.log}' 2>&1 & echo $! >> '${f.jobs}'; }` },
+    { after: 3000, description: Q_NAME, bash: `[ -e '${f.started}-q' ] || { touch '${f.started}-q'; nohup ${QUIET} > /dev/null 2>&1 & echo $! >> '${f.jobs}'; }` },
     { after: 3000, description: T_NAME, bash: TESTS },
     { after: 3000, bash: 'sleep 1' },
   ];

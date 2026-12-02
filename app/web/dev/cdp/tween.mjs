@@ -13,9 +13,15 @@ const [url] = process.argv.slice(2);
 const c = await connect();
 const { check, mouse } = c;
 const ev = c.ev;
+// The tweens run on the document timeline (tween.js), and so does the sampling: frame times and windows are
+// timeline ms. While it samples, the timeline runs at RATE (CDP Animation.setPlaybackRate), so a 300 ms tween
+// gets several frames even when a loaded machine draws few a second; every check is about the shape, in timeline ms.
+const RATE = 0.25;
+const slow = async (fn) => { await c.cdp('Animation.setPlaybackRate', { playbackRate: RATE });
+  try { return await fn(); } finally { await c.cdp('Animation.setPlaybackRate', { playbackRate: 1 }); } };
 // a background tab gets no animation frames: bring it to front first
 const sample = async (change, key, ms) => { await c.cdp('Page.bringToFront');
-  const r = await ev(`Promise.race([TW_SAMPLE('${change}', '${key}', ${ms}), new Promise(r => setTimeout(() => r({ before: TW_GEO(), frames: [], anims: -1, hidden: document.visibilityState }), ${ms} + 3000))])`);
+  const r = await slow(() => ev(`Promise.race([TW_SAMPLE('${change}', '${key}', ${ms}), new Promise(r => setTimeout(() => r({ before: TW_GEO(), frames: [], anims: -1, hidden: document.visibilityState }), ${ms / RATE} + 3000))])`));
   if (!r.frames?.length) console.log('no frames sampled: ' + JSON.stringify(r).slice(0, 200));
   return r; };
 const reduce = (on) => c.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: on ? 'reduce' : 'no-preference' }] });
@@ -49,12 +55,12 @@ await ev(`(() => {
     return { top: b.top, h: b.height, tgTop: tg.top - b.top, tgBot: tg.bottom - b.bottom, gapNext: nx ? nx.top - b.bottom : null, dragging: r.classList.contains('dragging') }; };
   window.TW_GEO = geo;
   window.TW_SAMPLE = (change, key, ms) => new Promise(done => {
-    const out = [], t0 = performance.now(), b = geo();
+    const now = () => document.timeline.currentTime, out = [], t0 = now(), b = geo();
     TW_CHANGE[change](); __synopia.render('side');
     const iv = setInterval(() => __synopia.render('side'), 40); // full re-renders mid-tween must neither restart nor skip it
     const f = () => { const r = row(), ln = r && r.querySelector('.r-main > [data-line="' + key + '"]'), g = geo();
-      out.push({ t: performance.now() - t0, ...g, line: !!ln, lh: ln ? ln.getBoundingClientRect().height : 0, op: ln ? +getComputedStyle(ln).opacity : null });
-      if (performance.now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ before: b, frames: out, anims: document.getAnimations().filter(a => a.id === 'side-line').length }); } };
+      out.push({ t: now() - t0, ...g, line: !!ln, lh: ln ? ln.getBoundingClientRect().height : 0, op: ln ? +getComputedStyle(ln).opacity : null });
+      if (now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ before: b, frames: out, anims: document.getAnimations().filter(a => a.id === 'side-line').length }); } };
     requestAnimationFrame(f); });
   // the row's geometry, lines and L corners included, to compare with a fresh render
   window.TW_SHAPE = () => { const r = row(), o = r.getBoundingClientRect();
@@ -140,22 +146,22 @@ await ev(`(() => { const iso = () => new Date().toISOString();
     agentOn: () => TW_PUT({ t: 'agents', sid: TWID, upsert: [{ id: 'tw-ag', toolUseId: 'tw-ag-t', description: 'grace check', type: 'general-purpose', finished: false, start: iso() }] }),
     agentDone: () => TW_PUT({ t: 'agents', sid: TWID, upsert: [{ id: 'tw-ag', finished: true, end: iso() }] }) };
   window.RW_SAMPLE = (change, key, ms) => new Promise(done => {
-    const out = [], t0 = performance.now(); RW[change](); __synopia.render('rail');
+    const now = () => document.timeline.currentTime, out = [], t0 = now(); RW[change](); __synopia.render('rail');
     const iv = setInterval(() => __synopia.render('rail'), 40);
     const f = () => { const k = RW.kid(key);
       if (k) { const b = k.getBoundingClientRect(), tg = k.querySelector(':scope > .tg').getBoundingClientRect(), card = k.querySelector(':scope > .card');
-        out.push({ t: performance.now() - t0, h: b.height, op: +getComputedStyle(card).opacity, tgTop: tg.top - b.top, tgBot: tg.bottom - b.bottom, tgOp: +getComputedStyle(k.querySelector(':scope > .tg')).opacity }); }
-      else out.push({ t: performance.now() - t0, gone: true });
-      if (performance.now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ frames: out, anims: document.getAnimations().filter(a => a.id === 'rail-line').length }); } };
+        out.push({ t: now() - t0, h: b.height, op: +getComputedStyle(card).opacity, tgTop: tg.top - b.top, tgBot: tg.bottom - b.bottom, tgOp: +getComputedStyle(k.querySelector(':scope > .tg')).opacity }); }
+      else out.push({ t: now() - t0, gone: true });
+      if (now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ frames: out, anims: document.getAnimations().filter(a => a.id === 'rail-line').length }); } };
     requestAnimationFrame(f); });
   return 'ok'; })()`);
 await c.cdp('Page.bringToFront');
-let rf = (await ev(`RW_SAMPLE('shellOn', 'tw-rb', 480)`)).frames.filter((f) => !f.gone);
+let rf = (await slow(() => ev(`RW_SAMPLE('shellOn', 'tw-rb', 480)`))).frames.filter((f) => !f.gone);
 const full = rf.length ? Math.max(...rf.map((f) => f.h)) : 0;
 check('rail child coming: the height opens over several frames', rf.filter((f) => f.h > 0.5 && f.h < full - 0.5).length >= 3, JSON.stringify(rf.map((f) => +f.h.toFixed(1))));
 check('rail child coming: the card stays transparent until full height, then fades in', rf.every((f) => f.h >= full - 0.5 || f.op <= 0.01) && rf.filter((f) => f.op > 0.01 && f.op < 0.99).length >= 3 && rf.at(-1).op === 1, JSON.stringify(rf.map((f) => [+f.h.toFixed(1), +f.op.toFixed(2)])));
 check('rail child coming: its guide spans it on every frame and never fades', rf.every((f) => eq(f.tgTop, 0, 0.05) && eq(f.tgBot, 0, 0.05) && f.tgOp === 1), JSON.stringify(rf.find((f) => !eq(f.tgTop, 0, 0.05) || !eq(f.tgBot, 0, 0.05) || f.tgOp !== 1)));
-rf = (await ev(`RW_SAMPLE('shellOff', 'tw-rb', 480)`)).frames;
+rf = (await slow(() => ev(`RW_SAMPLE('shellOff', 'tw-rb', 480)`))).frames;
 const lit = rf.filter((f) => !f.gone);
 check('rail child going: fades at full height first, then the height closes, then it is gone', lit.length >= 6 && lit.every((f) => f.h >= full - 0.5 || f.op <= 0.01) && lit.some((f) => f.op > 0.01 && f.op < 0.99) && lit.some((f) => f.h > 0.5 && f.h < full - 0.5) && rf.at(-1).gone, JSON.stringify(rf.map((f) => f.gone ? 'x' : [+f.h.toFixed(1), +f.op.toFixed(2)])));
 check('rail child going: its guide spans it on every frame', lit.every((f) => eq(f.tgTop, 0, 0.05) && eq(f.tgBot, 0, 0.05)), '');
