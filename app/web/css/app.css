@@ -585,6 +585,15 @@ body.is-dragging, body.is-dragging * { user-select: none; cursor: grabbing !impo
 .row.drop-merge .merge-hint { display: block; }
 .drop-into { background: #DDF4FF; box-shadow: inset 0 0 0 2px #54AEFF; border-radius: 5.5px; }
 .g-name { cursor: default; }
+/* a group's heading drags the whole group (dnd.js, R4.5, 2026-12-02): the copy is the heading with its sessions;
+   the place between groups shows the row's blue line and dot, in the 12px above the group that follows it */
+#groups .group:not(.others) > .th { touch-action: none; }
+.group.dragging { opacity: .35; }
+.group { position: relative; }
+.ghost.group { position: fixed; margin: 0; padding: 6px 0 2px; }
+.group.drop-slot::before { content: ""; position: absolute; top: -7px; left: 15px; right: 9px; height: 2px; background: var(--link); border-radius: 1px; z-index: 3; pointer-events: none; }
+.group.drop-slot::after { content: ""; position: absolute; top: -9.5px; left: 11.5px; width: 7px; height: 7px; border: 2px solid var(--link); border-radius: 50%; background: var(--panel); z-index: 3; pointer-events: none; box-sizing: border-box; }
+body.drag-group .g-empty { display: none; }
 .g-input { font: inherit; font-weight: 700; font-size: 12px; width: 100%; border: 1px solid var(--link); border-radius: 3.5px; padding: 1px 4.5px; background: var(--panel); }
 .g-empty { margin: 0 12.5px; padding: 7px 9px; border: 1px dashed var(--line); border-radius: 5.5px; font-size: 11px; color: var(--faint); }
 body:not(.is-dragging) .g-empty { display: none; }
@@ -796,6 +805,8 @@ body:not(.drop-gaps) .g-gap { display: none; }
 .side .row.drop-before::before, .side .row.drop-after::after { background: #58A6FF; }
 .side .row.drop-before::after, .side .row.drop-after::before { border-color: #58A6FF; background: #22272E; }
 .side .row.drop-merge { background: #1C2D41; box-shadow: inset 0 0 0 2px #58A6FF; }
+.side .group.drop-slot::before { background: #58A6FF; }
+.side .group.drop-slot::after { border-color: #58A6FF; background: #22272E; }
 .side .merge-hint { background: #1C2D41; color: #58A6FF; border-color: #58A6FF; }
 .side .g-empty { border-color: #545D68; color: #9198A1; }
 .side .g-gap { border-color: #545D68; color: #9198A1; }

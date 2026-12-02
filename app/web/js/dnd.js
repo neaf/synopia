@@ -2,17 +2,32 @@
    unreliable on buttons (docs/WKWebView and AppKit.md). A drop's edges insert (blue line), the middle of a
    session not in a group makes a new group of the two, the middle of a grouped one inserts after it, the
    empty Not in a group placeholder takes it out of its group, and a gap between groups (open only while
-   dragging) makes a new group of it alone; headings are no targets. A drop sends one intent (sidebar.js);
+   dragging) makes a new group of it alone; headings are no targets. A group's heading drags the whole group
+   (2026-12-02): then the only targets are the places between groups, the one nearest the pointer, with the
+   same blue line; Not in a group stays last and isn't dragged. A drop sends one intent (sidebar.js);
    the backend's `layout` frame then redraws the sidebar. */
 import { act } from "./connection.js";
 import { inOthers, aloneInGroup, titleOf, startRename, onRendered } from "./sidebar.js";
 
-/* the drag under way: { row, x, y, started, id, ghost, dx, dy }, null when none (keys.js leaves the keys alone while one runs) */
+/* the drag under way: { el (the row, or the group's section), group (a group's drag), x, y, started, id, ghost, dx, dy },
+   null when none (keys.js leaves the keys alone while one runs) */
 export let drag = null;
-let dragId = null, suppressClick = false;
-const DROP = { before: "drop-before", after: "drop-after", merge: "drop-merge", into: "drop-into", gap: "drop-gap" };
+let dragId = null, dragGroup = null, suppressClick = false;
+const DROP = { before: "drop-before", after: "drop-after", merge: "drop-merge", into: "drop-into", gap: "drop-gap", slot: "drop-slot" };
 function clearDrop() { const all = Object.values(DROP); document.querySelectorAll(all.map(c => "." + c).join(",")).forEach(e => e.classList.remove(...all)); }
+/* a group's drag: the place between groups nearest the pointer, shown on the section after it (Not in a group's for
+   the last); none over the sidebar's other parts, nor the two places next to the dragged group, where it already is */
+function slotTarget(x, y) {
+  if (!document.elementFromPoint(x, y)?.closest(".side-scroll")) return null;
+  const secs = [...sideEl.querySelectorAll(".group:not(.others)")], src = secs.findIndex(s => s.dataset.group === dragGroup);
+  const mid = s => { const r = s.getBoundingClientRect(); return r.top + r.height / 2; };
+  let at = secs.findIndex(s => y < mid(s)); if (at === -1) at = secs.length;
+  if (src === -1 || at === src || at === src + 1) return null;
+  const el = at < secs.length ? secs[at] : sideEl.querySelector(".group.others");
+  return el ? { kind: "slot", el, before: at < secs.length ? secs[at].dataset.group : "" } : null;
+}
 function dropTarget(x, y) {
+  if (dragGroup) return slotTarget(x, y);
   const hit = document.elementFromPoint(x, y); if (!hit) return null;
   const row = hit.closest("#groups .row"), head = hit.closest("#groups [data-drop-group]"), gap = hit.closest("#groups .g-gap");
   if (row && row.dataset.id !== dragId) {
@@ -27,7 +42,8 @@ function dropTarget(x, y) {
 }
 const newId = () => "g" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 function drop(id, t) {
-  if (t.kind === "into") act({ t: "moveSession", sid: id, group: t.group });
+  if (t.kind === "slot") act({ t: "moveGroup", group: dragGroup, ...(t.before ? { before: t.before } : {}) });
+  else if (t.kind === "into") act({ t: "moveSession", sid: id, group: t.group });
   else if (t.kind === "merge" || t.kind === "gap") {
     const group = newId();
     startRename(group); // its name field opens once the backend's layout has it
@@ -67,29 +83,34 @@ function closeGaps(tween) {
   gapTw = { dir: -1, t0: now() }; gapTween(sideEl);
   closing = setTimeout(done, 2 * TW);
 }
-/* a render while dragging keeps the dragged row dimmed, and the gaps where their tween is */
+/* a render while dragging keeps the dragged row or group dimmed, and the gaps where their tween is */
 onRendered(el => {
   gapTween(el);
   if (!drag?.started) return;
-  const r = [...el.querySelectorAll(".row")].find(x => x.dataset.id === dragId);
-  if (r) { r.classList.add("dragging"); drag.row = r; }
+  const r = dragGroup ? [...el.querySelectorAll(".group")].find(x => x.dataset.group === dragGroup) : [...el.querySelectorAll(".row")].find(x => x.dataset.id === dragId);
+  if (r) { r.classList.add("dragging"); drag.el = r; }
 });
 const sideEl = document.getElementById("groups");
+/* a row drags its session; a group's heading (not Not in a group's, not while its name field is open) drags the group */
 sideEl.addEventListener("pointerdown", e => {
-  const row = e.target.closest(".row"); if (!row || e.button !== 0) return;
-  drag = { row, x: e.clientX, y: e.clientY, started: false, id: e.pointerId };
+  if (e.button !== 0) return;
+  const row = e.target.closest(".row"), head = !row && e.target.closest(".group:not(.others) > .th");
+  if (row) drag = { el: row, x: e.clientX, y: e.clientY, started: false, id: e.pointerId };
+  else if (head && !head.querySelector("input")) drag = { el: head.parentElement, group: head.parentElement.dataset.group, x: e.clientX, y: e.clientY, started: false, id: e.pointerId };
 });
 window.addEventListener("pointermove", e => {
   if (!drag) return;
   if (!drag.started) {
     if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 5) return;
-    drag.started = true; dragId = drag.row.dataset.id;
-    const r = drag.row.getBoundingClientRect();
-    const ghost = drag.row.cloneNode(true); ghost.classList.add("ghost"); ghost.removeAttribute("aria-current");
+    drag.started = true;
+    if (drag.group) dragGroup = drag.group; else dragId = drag.el.dataset.id;
+    const r = drag.el.getBoundingClientRect();
+    const ghost = drag.el.cloneNode(true); ghost.classList.add("ghost"); ghost.removeAttribute("aria-current");
+    ghost.querySelectorAll("[aria-current]").forEach(x => x.removeAttribute("aria-current"));
     Object.assign(ghost.style, { width: r.width + "px", left: r.left + "px", top: r.top + "px" });
     document.body.appendChild(ghost); drag.ghost = ghost; drag.dx = e.clientX - r.left; drag.dy = e.clientY - r.top;
-    drag.row.classList.add("dragging"); document.body.classList.add("is-dragging");
-    openGaps();
+    drag.el.classList.add("dragging"); document.body.classList.add("is-dragging");
+    if (dragGroup) document.body.classList.add("drag-group"); else openGaps(); // a group's drag opens no gap
   }
   e.preventDefault();
   drag.ghost.style.left = e.clientX - drag.dx + 14 + "px"; drag.ghost.style.top = e.clientY - drag.dy + "px";
@@ -103,11 +124,11 @@ function endDrag(e, cancel) {
   const d = drag; drag = null;
   if (d.started) {
     const t = cancel ? null : dropTarget(e.clientX, e.clientY);
-    d.ghost.remove(); clearDrop(); d.row.classList.remove("dragging"); document.body.classList.remove("is-dragging");
+    d.ghost.remove(); clearDrop(); d.el.classList.remove("dragging"); document.body.classList.remove("is-dragging", "drag-group");
     closeGaps(t?.kind !== "gap"); // a drop in a gap: its new group takes the place
     suppressClick = true; setTimeout(() => suppressClick = false, 0);
     if (t) drop(dragId, t);
-    dragId = null;
+    dragId = null; dragGroup = null;
   }
 }
 window.addEventListener("pointerup", e => endDrag(e, false));

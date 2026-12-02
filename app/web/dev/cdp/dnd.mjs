@@ -14,6 +14,7 @@ async function drag(fromP, toSel, f, during) {
   if (!a) return 'missing';
   await mouse('mousePressed', a.x, a.y + a.h / 2);
   await mouse('mouseMoved', a.x + 6, a.y + a.h / 2 + 6); // the drag starts: the placeholder shows
+  await sleep(400); // the gaps between groups open (R4.5, 2026-12-01) and move the rows under them: measure after
   const b = await rect(toSel);
   if (!b) return 'missing';
   await mouse('mouseMoved', b.x, b.y + b.h * f - 5);

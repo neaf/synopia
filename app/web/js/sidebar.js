@@ -1,6 +1,6 @@
 /* Sidebar: the session rows and the groups tree (requirements R4). The backend owns the layout
    (backend layout.ts): the page draws the one it got (state.js store.layout) and sends intents, as acked
-   actions: `moveSession`, `newGroup` and `ownGroup` from a drop (dnd.js), `renameGroup` from the name field. Nothing
+   actions: `moveSession`, `newGroup`, `ownGroup` and `moveGroup` from a drop (dnd.js), `renameGroup` from the name field. Nothing
    here changes the layout itself, so a refused or unsent intent leaves the sidebar as the backend has it. */
 import { store, data, current, select, agentsOf, nowish } from "./state.js";
 import { esc, live, age, until } from "./format.js";

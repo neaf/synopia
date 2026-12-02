@@ -264,6 +264,7 @@ export class Router {
       newGroup: (_client, m) => sessions.layout.newGroup(sessions.resolve(m.sid as string), sessions.resolve(m.onto as string), m.group as string, str(m.name) ?? undefined),
       ownGroup: (_client, m) => sessions.layout.ownGroup(sessions.resolve(m.sid as string), m.group as string, str(m.name) ?? undefined, str(m.before) ?? undefined),
       mcpAction: (_client, m) => this.act(m.sid, (s) => this.o.mcp?.act(mcpTarget(s), m.name as string, m.action as McpAction | 'cancel') ?? { ok: false, error: 'MCP servers can\'t be managed here.' }),
+      moveGroup: (_client, m) => sessions.layout.moveGroup(m.group as string, str(m.before) ?? undefined),
       renameGroup: (_client, m) => sessions.layout.renameGroup(m.group as string, m.name as string),
       // the credential refresh of the session's folder (creds.ts)
       credsSave: (_client, m) => this.act(m.sid, (s) => this.o.creds?.save(s.id, s.cwd, m.command as string) ?? NO_CREDS),

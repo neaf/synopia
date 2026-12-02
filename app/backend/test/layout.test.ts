@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { openStore } from '../src/store.ts';
 import type { OpenEntry } from '../src/store.ts';
-import { Layouts, cleanLayout, moveSession, newGroup, ownGroup, reconcile, renameGroup, renameId } from '../src/layout.ts';
+import { Layouts, cleanLayout, moveGroup, moveSession, newGroup, ownGroup, reconcile, renameGroup, renameId } from '../src/layout.ts';
 import type { Layout } from '../src/layout.ts';
 import { Router } from '../src/router.ts';
 import type { RouterOptions } from '../src/router.ts';
@@ -96,6 +96,20 @@ test('ownGroup: one session alone in a new group, before a group or last; a grou
   assert.equal(typeof ownGroup(l, 'zz', 'g3'), 'string', 'a session not in the sidebar');
 });
 
+test('moveGroup: a group whole, before a group or last; Not in a group stays last', () => {
+  const g = (id: string, ...ids: string[]) => ({ id, name: id, ids });
+  const l: Layout = { groups: [g('g1', 'a'), g('g2', 'b'), g('g3', 'c', 'd')], others: ['e'] };
+  assert.deepEqual(moveGroup(l, 'g3', 'g1'), { groups: [g('g3', 'c', 'd'), g('g1', 'a'), g('g2', 'b')], others: ['e'] }, 'third to first');
+  assert.deepEqual(moveGroup(l, 'g1'), { groups: [g('g2', 'b'), g('g3', 'c', 'd'), g('g1', 'a')], others: ['e'] }, 'first to last');
+  assert.deepEqual(moveGroup(l, 'g1', 'g3'), { groups: [g('g2', 'b'), g('g1', 'a'), g('g3', 'c', 'd')], others: ['e'] }, 'before the last');
+  assert.deepEqual(moveGroup(l, 'g2', 'g2'), l, 'before itself: unchanged');
+  assert.deepEqual(l.groups.map((x) => x.id), ['g1', 'g2', 'g3'], 'the input is not changed');
+  assert.equal(typeof moveGroup(l, 'others'), 'string', 'Not in a group is not dragged');
+  assert.equal(typeof moveGroup(l, 'g1', 'others'), 'string', 'nothing goes below Not in a group');
+  assert.equal(typeof moveGroup(l, 'g9'), 'string', 'a gone group');
+  assert.equal(typeof moveGroup(l, 'g1', 'g9'), 'string', 'before a gone group');
+});
+
 test('renameGroup: trimmed; an empty name or a gone group is refused', () => {
   const l: Layout = { groups: [work('a')], others: [] };
   assert.deepEqual(renameGroup(l, 'g1', '  Alpha  '), { groups: [{ id: 'g1', name: 'Alpha', ids: ['a'] }], others: [] });
@@ -166,5 +180,8 @@ test('router: an intent with an old id moves the session that id became', () => 
   router.handle(page, { t: 'renameGroup', id: 'r1', group: 'g1', name: 'Work' });
   assert.deepEqual(o.store.state.layout, { groups: [{ id: 'g1', name: 'Work', ids: ['b', 'c', 'real'] }], others: [] });
   assert.deepEqual(acks.map((a) => (a as { ok: boolean }).ok), [true, true, false, true], 'two targets at once is refused');
+  router.handle(page, { t: 'moveGroup', id: 'g', group: 'g1' });
+  router.handle(page, { t: 'moveGroup', id: 'g2', group: 'others' });
+  assert.deepEqual(acks.slice(4).map((a) => (a as { ok: boolean }).ok), [true, false], 'moveGroup reaches the owner; Not in a group is refused');
   o.store.close();
 });

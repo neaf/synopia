@@ -3,6 +3,7 @@
 #   app/web/dev/cdp/run.sh all     every check below, 4 at a time (SYNOPIA_CDP_JOBS): a table of check and result, the failures under it
 #   app/web/dev/cdp/run.sh dnd     drop rules (R4.5), then a backend restart and the restored layout
 #   app/web/dev/cdp/run.sh gap     the gap between groups (R4.5, 2026-12-01), light and dark: open while dragging with the tween, dashed "New group", a drop makes a group of that session alone there, its name field on the title, Esc keeps it, out of a two-session group, with shots
+#   app/web/dev/cdp/run.sh grouporder  reordering groups (R4.5, 2026-12-02), light and dark: a heading drags the whole group, only the places between groups are targets (blue line and dot, no row, no gap), the third group to first kept over a reload, a click stays a click, a double-click renames, Not in a group isn't dragged, a session's drag as before, with shots
 #   app/web/dev/cdp/run.sh keys    keys and modes (R9)
 #   app/web/dev/cdp/run.sh menu    slash menu and model picker (R5.14, R3.7), with the invented harness plugin: its row, a typed bare name sent as `harness:` (FR-HAR-03)
 #   app/web/dev/cdp/run.sh states  session states of status.ts (R8.2) on the states fixture, with shots
@@ -45,7 +46,7 @@
 # included. Prints "N/M pass" and the failures; exits nonzero on a failure.
 set -uo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
-SUITES=(dnd gap keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables copy scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
+SUITES=(dnd gap grouporder keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables copy scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
 name="${1:-}"
 
 if [ "$name" = all ]; then
@@ -125,7 +126,7 @@ runCheck "$here/$name.mjs" "$(cat "$state/url")" "$state" "$fix"; code=$?
 case $name in
   menu) echo "picker shot: $state/menu-picker.png" ;; earlier) echo "link shot: $state/earlier-link.png" ;;
   states) echo "shots: $state/states-*.png" ;; files) echo "shot: $state/files-changed.png" ;; steps) echo "shots: $state/steps*.png" ;;
-  gap|extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|copy|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached|resources) echo "shots: $state/$name-*.png" ;;
+  gap|grouporder|extcard|preview|images|rail|background|dark|close|titles|queued|bang|folders|tables|copy|scroll|agenttools|sendnow|mcp|creds|find|harness|schedule|detached|resources) echo "shots: $state/$name-*.png" ;;
 esac
 if [ "$name" = dnd ]; then stop; start; runCheck "$here/dnd.mjs" "$(cat "$state/url")" "$state" after-restart || code=1; fi
 # the detached check's second phase, always: the job left running is found again after the restart, and it kills what it started

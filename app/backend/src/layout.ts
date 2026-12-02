@@ -1,6 +1,6 @@
 // The sidebar's layout (FR-SIDE-03..05): groups and the order inside them, the user's own (no
 // sorting). This module is its only writer. The page sends intents (`moveSession`, `newGroup`,
-// `ownGroup`, `renameGroup`, router.ts resolves their ids first, so a late one with an old id still lands); the
+// `ownGroup`, `moveGroup`, `renameGroup`, router.ts resolves their ids first, so a late one with an old id still lands); the
 // open list adds and renames ids (sessions.ts); a session another one started goes right under it
 // (`placeUnder`, agent-tools.ts); every change goes whole to every page as `layout`.
 // A closed session keeps its place, hidden, so reopening it puts it back where it was. A rename
@@ -112,6 +112,20 @@ export function ownGroup(layout: Layout, id: string, group: string, name = NEW_G
   return dropEmpty(out);
 }
 
+// The group `group` moved, whole, before the group `before` or last among the groups (a heading dragged
+// between groups, R4.5, 2026-12-02). Not in a group isn't one of them: it stays last.
+export function moveGroup(layout: Layout, group: string, before?: string): Layout | string {
+  if (group === OTHERS || before === OTHERS) return 'Not in a group stays last.';
+  const out = copy(layout), g = out.groups.find((x) => x.id === group);
+  if (!g) return 'That group is gone.';
+  if (before === group) return out;
+  const rest = out.groups.filter((x) => x !== g);
+  const at = before === undefined ? rest.length : rest.findIndex((x) => x.id === before);
+  if (at === -1) return 'That group is gone.';
+  rest.splice(at, 0, g);
+  return { groups: rest, others: out.others };
+}
+
 export function renameGroup(layout: Layout, group: string, name: string): Layout | string {
   const n = name.trim().slice(0, NAME_MAX);
   if (!n) return 'A group needs a name.';
@@ -175,6 +189,10 @@ export class Layouts {
   ownGroup(id: string, group: string, name?: string, before?: string): Result {
     if (!this.placed(id)) return { ok: false, error: "That session isn't open any more." };
     return this.apply(ownGroup(this.get(), id, group, name, before));
+  }
+
+  moveGroup(group: string, before?: string): Result {
+    return this.apply(moveGroup(this.get(), group, before));
   }
 
   renameGroup(group: string, name: string): Result {
