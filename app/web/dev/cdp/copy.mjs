@@ -45,6 +45,8 @@ for (const theme of ['light', 'dark']) {
   const on = await state();
   check(`${theme}: hovering the block shows the button at its top right corner`, on.op === 1 && on.hit && Math.abs(on.top - 3) < 1.5 && Math.abs(on.right - 3) < 1.5 && on.w === 20 && on.h === 20, on);
   check(`${theme}: the button has a 1px line and moves no text`, on.border === '1px' && on.text.join() === off.text.join(), [on.border, on.text, off.text]);
+  // its depth is hard (2026-12-02): the bevel's 1px lines inside, never a blur
+  check(`${theme}: the button has the bevel and no blurred shadow`, await ev(`(s => /inset/.test(s) && !/\\) -?[\\d.]+px -?[\\d.]+px [1-9]/.test(s))(getComputedStyle(${B}).boxShadow)`));
   await shot(c, path.join(stateDir, `copy-${theme}.png`), await ev(`(() => { const r = ${PRE}.getBoundingClientRect(); return { x: r.left - 30, y: r.top - 12, width: r.width + 42, height: r.height + 24 }; })()`));
 
   await ev(`window.__copied = []`);

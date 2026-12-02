@@ -32,6 +32,9 @@ const syncData = () => { data = [...store.sessions.values()]; };
 /* a session's subagents and forks */
 export const agentsOf = s => s?.agents || [];
 export const agentById = (s, id) => agentsOf(s).find(a => a.id === id);
+/* a subagent's name: its description, else its prompt's first line, else its type, so a line or card always has
+   one (2026-12-02; until then a subagent with no description showed a mark and no name) */
+export const agentName = a => a?.description || a?.prompt || (a?.fork ? "fork" : a?.type) || "subagent";
 /* A session's `!` runs (session.ts bangs, R5.13 and R7.1, 2026-11-26) as background shells of the panel, marked
    `own` (you started it): the backend owns them, this is only their shape for the panel and the shell view. */
 const ownMemo = new WeakMap();

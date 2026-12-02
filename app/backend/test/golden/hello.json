@@ -211,7 +211,8 @@
           "waiting": false,
           "start": "2026-11-20T13:00:06.000Z",
           "end": "2026-11-20T13:01:50.000Z",
-          "total": 2
+          "total": 2,
+          "prompt": "Find the demo config."
         },
         {
           "id": "aaaa0002",
@@ -228,7 +229,8 @@
           "waiting": false,
           "start": "2026-11-20T13:00:07.000Z",
           "end": "2026-11-20T13:20:00.000Z",
-          "total": 2
+          "total": 2,
+          "prompt": "Rewrite the demo tests."
         },
         {
           "id": "aaaa0003",
@@ -245,7 +247,8 @@
           "waiting": false,
           "start": "2026-11-20T13:00:08.000Z",
           "end": "2026-11-20T13:09:50.000Z",
-          "total": 4
+          "total": 4,
+          "prompt": "Try the other approach."
         },
         {
           "id": "aaaa0004",
@@ -263,7 +266,8 @@
           "noReport": true,
           "start": "2026-11-20T13:00:09.000Z",
           "end": "2026-11-20T13:11:59.000Z",
-          "total": 2
+          "total": 2,
+          "prompt": "Draft the demo release notes."
         },
         {
           "id": "aaaa0005",
@@ -280,7 +284,8 @@
           "waiting": false,
           "start": "2026-11-20T13:00:10.000Z",
           "end": "2026-11-20T13:00:40.000Z",
-          "total": 2
+          "total": 2,
+          "prompt": "A subagent whose meta has not arrived."
         },
         {
           "id": "aaaa0006",
@@ -297,7 +302,8 @@
           "waiting": false,
           "start": "2026-11-20T13:00:11.000Z",
           "end": "2026-11-20T13:01:00.000Z",
-          "total": 2
+          "total": 2,
+          "prompt": "Count the demo files."
         }
       ],
       "background": [],

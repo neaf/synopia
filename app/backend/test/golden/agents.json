@@ -17,7 +17,8 @@
       "waiting": false,
       "start": "2026-11-20T13:00:10.000Z",
       "end": "2026-11-20T13:01:00.000Z",
-      "total": 3
+      "total": 3,
+      "prompt": "A subagent whose meta has not arrived."
     }
   ]
 }

@@ -8,7 +8,7 @@
    "shell, waiting for input" (R8.2, 2026-12-01); the refresh waiting for input (`waits`) is red, the pause mark,
    "shell, waits for input". A detached process Claude left running (state.js detachedBg,
    2026-11-30) is a shell card from when it is found, "detached" for its kind word, "detached, ended" in Past. */
-import { store, cur, view, mounted, nowish, agentsOf, agentById, bgById, bgAll, agentMs, isClaudeBg } from "./state.js";
+import { store, cur, view, mounted, nowish, agentsOf, agentById, agentName, bgById, bgAll, agentMs, isClaudeBg } from "./state.js";
 import { bgState, cardDue, whoHTML } from "./runs.js";
 import { esc, live, took, hhmm, cronWords } from "./format.js";
 import { ind, kind, KG, kindKey, bgMarkKey, sessionMark } from "./marks.js";
@@ -46,7 +46,7 @@ export function scanGrace() {
 const KIND_ORDER = { fork: 0, sub: 1, shell: 2, mon: 3 };
 function itemsOf(s) {
   const all = [
-    ...agentsOf(s).map(a => ({ key: a.id, agent: a, name: a.description, kind: a.fork ? "fork" : (a.type || "subagent"), start: a.start, end: a.finished ? a.end : null, running: !a.finished, waiting: !!a.waiting, failed: false, st: a.stopped ? "stopped" : "done", ms: agentMs(a) })),
+    ...agentsOf(s).map(a => ({ key: a.id, agent: a, name: agentName(a), kind: a.fork ? "fork" : (a.type || "subagent"), start: a.start, end: a.finished ? a.end : null, running: !a.finished, waiting: !!a.waiting, failed: false, st: a.stopped ? "stopped" : "done", ms: agentMs(a) })),
     ...bgOf(s).filter(carded).map(b => { const st = bgState(b); return { key: b.toolUseId, bg: b, name: b.own || b.creds ? b.command : b.description || b.command, kind: b.kind, start: b.start,
       end: st === "running" ? null : (b.end || new Date(new Date(b.start).getTime() + (b.timeout || 0)).toISOString()), running: st === "running", failed: st === "failed", st, ms: bgMs(b),
       who: whoOf(b), waits: st === "running" && !!b.waiting && !b.own, input: st === "running" && !!b.waiting && !!b.own, due: due(b), detached: !!b.detached }; })
@@ -80,11 +80,11 @@ export function railHTML(s, A, B = null) { // exported for the escape test
   if (!hasBackground(s)) return "";
   scanGrace();
   const { tree: now, past } = itemsOf(s);
-  const nameOfAgent = id => agentsOf(s).find(a => a.id === id)?.description || "a subagent";
+  const nameOfAgent = id => (a => a ? agentName(a) : "a subagent")(agentsOf(s).find(a => a.id === id));
   const attrs = x => x.agent ? `data-agent="${esc(x.agent.id)}" aria-current="${!!(A && A.id === x.agent.id)}"` : `data-bg="${esc(x.key)}" aria-current="${!!(B && B.toolUseId === x.key)}"`;
   return `<aside class="rail panel" aria-label="Background work" data-sid="${esc(s.id)}">
     <div class="now">
-      <button class="main-row" data-back-main data-state="${s.state.light}" aria-current="${!A && !B}">${sessionMark(s)}<b>Main conversation</b><span class="m">${(n => n ? `${n} running in the background` : "Nothing running in the background")(now.filter(x => x.running && (!x.bg || isClaudeBg(x.bg))).length)}</span><span class="w">${esc(s.state.light === "red" ? "Needs you" : s.state.word)}</span></button>
+      <button class="main-row" data-back-main data-state="${s.state.light}" aria-current="${!A && !B}">${sessionMark(s)}<b>Main conversation</b><span class="m">${(n => n ? `${n} running in the background` : "Nothing running in the background")(now.filter(x => x.running && (!x.bg || isClaudeBg(x.bg))).length)}</span><span class="w">${esc(s.state.light === "red" ? "Needs you" : s.state.word + (s.state.detail?.queued ? `, ${s.state.detail.queued} queued` : ""))}</span></button>
       ${(function kids(xs) { return xs.length ? `<div class="kids">${xs.map(x => { if (x.cron) return cronHTML(x); const ks = x.kids; return `<div class="kid${ks.length ? " parent" : ""}" data-line="${esc(x.key)}"><i class="tg"></i><button class="card kc-${kindKey(x)}${x.running ? "" : " ended"}${x.waiting ? " waiting" : ""}${x.waits ? " waits" : ""}${x.input ? " input" : ""}" ${attrs(x)}>${x.waits ? ind("pause") : x.waiting || x.input ? ind("s_" + kindKey(x)) : x.running ? ind(bgMarkKey(x)) : `<span class="pm">${ind(bgMarkKey(x))}${ind("s_" + kindKey(x))}</span>`}<span class="n">${whoHTML(x.who)}${esc(x.name)}</span><span class="m"><span class="kw">${esc(kindWord(x))}</span>, ${x.waits ? "waits for input" : x.input ? "waiting for input" : `started ${x.who === "you" ? "by you " : x.who === "synopia" ? "by Synopia " : ""}${hhmm(x.start)}`}${x.waiting ? ", waiting on its background work" : ""}${x.agent && x.agent.noReport ? ", ended without a report" : ""}</span><span class="d">${x.running ? live(x.start, x.ms) : took(x.ms)}</span></button>${kids(ks)}</div>`; }).join("")}</div>` : ""; })(now)}
     </div>
     ${(rv => rv.length ? `<div class="review"><h3>To review <span class="cnt">${rv.length}</span></h3>

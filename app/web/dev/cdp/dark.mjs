@@ -129,11 +129,35 @@ check('a preview request carries the dark theme', sent && sent.theme === 'dark',
 
 /* lines stay 1px; nothing transitions, so the switch is instant */
 check('panel and diff lines stay 1px', await ev(`[...document.querySelectorAll('.panel, .diff, .main-row')].every(e => getComputedStyle(e).borderTopWidth === '1px')`));
+/* depth (2026-12-02, "I like a little 3D but keep sharpness"): a soft shadow only under the main panels, the
+   conversation card drawn above the sidebar, the open tab with no edges and no curves; inner elements raised by
+   hard edges only (no blur), an even 1px border all round, no thick left edge */
+const DEPTH = `(() => {
+  const parts = (b) => b === 'none' ? [] : b.split(/,(?![^(]*\\))/);
+  const blur = (p) => +((p.match(/\\)\\s*-?[\\d.]+px -?[\\d.]+px ([\\d.]+)px/) || [])[1] || 0);
+  const inner = [...document.querySelectorAll('.card, .main-row, .rv, .qa-card, .composer, .btn, .kind, .nd-head')];
+  const blurred = inner.filter((e) => parts(getComputedStyle(e).boxShadow).some((p) => blur(p) > 0)).map((e) => e.className);
+  const uneven = [...document.querySelectorAll('.card, .main-row, .rv')].filter((e) => (s => ['Top', 'Right', 'Bottom'].some((d) => s['border' + d + 'Width'] !== s.borderLeftWidth))(getComputedStyle(e))).map((e) => e.className);
+  const bevel = [...document.querySelectorAll('.card, .main-row')].every((e) => /inset/.test(getComputedStyle(e).boxShadow));
+  const panel = [...document.querySelectorAll('.panel')].every((e) => parts(getComputedStyle(e).boxShadow).some((p) => blur(p) === 16));
+  const tab = document.querySelector('#groups .row[aria-current="true"]'), ts = tab && getComputedStyle(tab);
+  const tabOk = !!tab && ts.borderTopColor === 'rgba(0, 0, 0, 0)' && ts.borderTopLeftRadius === '10px' && ts.borderTopRightRadius === '0px' && [...tab.querySelectorAll('.cap')].every((c) => getComputedStyle(c).display === 'none');
+  const above = +getComputedStyle(document.querySelector('.conv')).zIndex > +getComputedStyle(document.querySelector('.side')).zIndex;
+  return { blurred, uneven, bevel, panel, tabOk, above, n: inner.length };
+})()`;
+const depthOk = (d) => d.n > 3 && !d.blurred.length && !d.uneven.length && d.bevel && d.panel && d.tabOk && d.above;
+check('depth: blur only under the main panels, the card above the open tab, inner elements hard-edged and even', depthOk(await ev(DEPTH)), await ev(DEPTH));
+// a subagent with no description (the fixture's aaaa0005, no meta yet) is named by its prompt's first line (2026-12-02)
+check('every sidebar sub-line has a name; one with no description takes its prompt\'s first line', await ev(`(() => {
+  const ls = [...document.querySelectorAll('#groups .r-agent:not(.r-review)')];
+  return ls.length > 0 && ls.every(l => l.querySelector('b')?.textContent.trim()) && ls.some(l => l.textContent.includes('A subagent whose meta has not arrived.'));
+})()`), await ev(`[...document.querySelectorAll('#groups .r-agent:not(.r-review)')].map(l => l.textContent.trim())`));
 check('no transition on the page', await ev(`[...document.querySelectorAll('body, body *')].every(e => { const s = getComputedStyle(e); return s.transitionDuration.split(',').every(d => parseFloat(d) === 0); })`));
 // the frame is the darkest surface, under the grain; the switch back is instant: the slate frame in the same frame
 check('dark: the frame (#161D26, with the grain) is darker than the cards (#242D38)', await ev(`(s => s.backgroundColor === 'rgb(22, 29, 38)' && s.backgroundImage.includes('grain.png') && getComputedStyle(document.querySelector('.panel')).backgroundColor === 'rgb(36, 45, 56)')(getComputedStyle(document.body))`));
 await ev(`document.getElementById('theme').click()`); // dark now: the switch picks light
 check('the switch is instant: light at once (the slate frame #2E3E52)', await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(46, 62, 82)'`));
+check('light: the same depth, hard-edged inside, soft only under the main panels', depthOk(await ev(DEPTH)), await ev(DEPTH));
 // the same states in light, for the side-by-side review
 for (const sid of sids) { await ev(`document.querySelector('#groups .row[data-id="${sid}"]').click()`); await sleep(500); await shot(sid.slice(0, 8)); }
 await ev(`document.getElementById('open').click()`); await sleep(300); await shot('open-list');

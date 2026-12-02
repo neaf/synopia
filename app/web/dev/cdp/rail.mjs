@@ -165,7 +165,10 @@ const sel = (q, state) => ev(`(() => {
     for (const [s, pe] of [[getComputedStyle(e), ''], [getComputedStyle(e, '::before'), 'before'], [getComputedStyle(e, '::after'), 'after']]) {
       if (pe && s.content === 'none') continue;
       if (['Top', 'Right', 'Bottom', 'Left'].some(d => parseFloat(s['border' + d + 'Width']) > 0 && s['border' + d + 'Style'] !== 'none' && seen(s['border' + d + 'Color']))) edges.push((pe || 'self') + ' border ' + s.borderTopColor + ' ' + s.borderTopWidth);
-      if (s.boxShadow !== 'none') edges.push((pe || 'self') + ' shadow ' + s.boxShadow);
+      // the cards' hard depth (--bevel, 2026-12-02: a 1px lit line at the top and a darker one at the bottom, inside)
+      // is not an edge; any other shadow, a ring or a thick left edge, is
+      const bevel = (b) => b.split(/,(?![^(]*\\))/).every((p) => /^\\s*rgba?\\([^)]*\\) 0px -?1px 0px 0px inset\\s*$/.test(p));
+      if (s.boxShadow !== 'none' && !bevel(s.boxShadow)) edges.push((pe || 'self') + ' shadow ' + s.boxShadow);
       if (s.outlineStyle !== 'none' && parseFloat(s.outlineWidth) > 0) edges.push((pe || 'self') + ' outline');
     }
     const geo = [...document.querySelectorAll('.rail .main-row, .rail .card, .rail .pr, .rail .ind, .rail .tg')].map(x => (b => [b.x, b.y, b.width, b.height].map(v => +v.toFixed(2)))(x.getBoundingClientRect()));
@@ -179,6 +182,12 @@ for (const [label, q, state] of items) seenSel.push({ label, ...(await sel(q, st
 const edgeOf = (x) => x.edges[0]?.replace(/^\w+ /, '');
 check('every selected item has exactly one visible edge, no border plus ring', seenSel.every((x) => x.n === 1 && x.edges.length === 1), JSON.stringify(seenSel.map((x) => [x.label, x.n, x.edges])));
 check('the selected edge is the same 1px ink line on every kind and state', seenSel.every((x) => edgeOf(x) === (process.env.SYNOPIA_CDP_THEME === 'dark' ? 'border rgb(230, 237, 243) 1px' : 'border rgb(31, 35, 40) 1px')), JSON.stringify(seenSel.map((x) => [x.label, x.edges])));
+// the cards' depth is hard (2026-12-02): an even 1px border all round, no thick left edge, no blurred shadow; each has a name
+check('every card has an even 1px border, the bevel and no blur, and a name', await ev(`[...document.querySelectorAll('.rail .card, .rail .main-row')].every(e => {
+  const s = getComputedStyle(e);
+  return ['Top', 'Right', 'Bottom', 'Left'].every(d => s['border' + d + 'Width'] === '1px') && /inset/.test(s.boxShadow) && !/\\) -?[\\d.]+px -?[\\d.]+px [1-9]/.test(s.boxShadow)
+    && (e.querySelector('.n, b')?.textContent.trim() || '') !== '';
+})`));
 const g0 = seenSel[0].geo, moved = seenSel.filter((x) => x.geo.length !== g0.length || x.geo.some((b, i) => b.some((v, j) => Math.abs(v - g0[i][j]) > 0.5)));
 check('selecting changes no geometry: every card, row, mark and guide keeps its place and size', moved.length === 0, JSON.stringify(moved.map((x) => x.label)));
 // the session header has one shape in every view: the same height and line tops, the text on the same baselines

@@ -75,6 +75,9 @@ export type Agent = {
   noReport?: boolean;
   start: string | null; end: string | null; total: number;
   parent?: string; // the subagent that started it, from its own file; absent for the main conversation's (2026-11-27)
+  // the first line of its prompt (its own file's first message), so a subagent with no description still has a
+  // name in the panel and the sidebar (2026-12-02); '' before its file has a message
+  prompt: string;
 };
 // A question or plan card waiting in the transcript: an AskUserQuestion or ExitPlanMode tool_use of
 // the latest assistant message with no tool_result yet (Transcript.pendingAsk). `agentId`: the
@@ -1609,6 +1612,7 @@ export class Transcript {
       // a background subagent over with no report and no word of its end (its meta says finished, 2026-12-01)
       ...(!running && meta?.finished && !note && meta.toolUseId && this.r.bgTool.get(meta.toolUseId) && !this.r.reportKind.has(id) && !this.endedAgent(id) ? { noReport: true } : {}),
       start: a.sub?.firstTs ?? null, end: a.sub?.lastTs ?? null, total: a.sub?.total ?? 0,
+      prompt: (a.sub?.items.find((i) => i.k === 'you')?.text ?? '').trim().split('\n')[0].slice(0, 200),
       ...this.parentOf(id, meta?.toolUseId ?? ''),
     };
   }

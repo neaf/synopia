@@ -1022,8 +1022,13 @@ html.in-app:not(.fullscreen) .side-head { padding-top: 3.5px; }
   /* the cards: white, with slightly bluer lines than before */
   --panel: #FFFFFF; --sub: #F5F7FA; --line: #D3DAE3; --line-2: #E5E9EF;
   --band: #EFF3F8;
-  --card-depth: 0 1px 2px rgba(6, 12, 20, .30), 0 16px 32px -18px rgba(6, 12, 20, .70);
-  --pill-shadow: 0 1px 1px rgba(14, 20, 28, .06);
+  /* the main panels' one soft shadow on the frame, which also falls across the open tab (depth, 2026-12-02) */
+  --card-depth: 0 2px 16px rgba(6, 12, 20, .30), 0 16px 32px -18px rgba(6, 12, 20, .70);
+  /* the inner elements' hard depth (2026-12-02): a background step above the card, a 1px lighter top line inside,
+     a 1px darker bottom line inside; never a blur */
+  --raise: #F8FAFC; --raise-2: #EEF2F6; --hi: rgba(255, 255, 255, .9); --lo: rgba(16, 28, 44, .10);
+  --bevel: inset 0 1px 0 var(--hi), inset 0 -1px 0 var(--lo);
+  --pill-shadow: var(--bevel);
   /* the grain: one 256 px tile at 128 CSS px (img/grain.mjs makes it), under the frame's colour only */
   --grain: url("../img/grain.png") 0 0 / 128px 128px;
 }
@@ -1085,7 +1090,36 @@ html, body { background: var(--grain), var(--frame); image-rendering: pixelated;
 .btn:disabled { box-shadow: none; }
 .rv-done { padding: 3px 10px; }
 /* on the frame: a pale slate pill; Open session stays quiet beside it */
-.side-foot .btn { background: #E8EEF5; border-color: #E8EEF5; color: #1F2328; box-shadow: 0 1px 2px rgba(6, 12, 20, .35); }
+.side-foot .btn { background: #E8EEF5; border-color: #E8EEF5; color: #1F2328; box-shadow: inset 0 1px 0 #FFFFFF, inset 0 -1px 0 rgba(16, 28, 44, .14), 0 1px 0 rgba(6, 12, 20, .45); }
 .side-foot .btn:hover { background: #FFFFFF; border-color: #FFFFFF; }
 .side-foot .btn.quiet { background: none; border-color: transparent; color: var(--frame-ink-2); box-shadow: none; }
 .side-foot .btn.quiet:hover { background: var(--frame-2); color: var(--frame-ink); }
+
+/* =====================================================================================================
+   Depth (2026-12-02, the user: "I like a little 3D but keep sharpness … We should make little highlights and 3D
+   effects with hard borders and backgrounds. Except the main blue sidebar background and main panels."): a soft
+   shadow only where the two main panels lie on the frame; the conversation card lies above the sidebar, so its
+   shadow falls across the open tab's end ("Let's just stick to the outside shadow"). Every inner element gets its
+   depth from hard edges: its 1px border, --raise over the card, the 1px --hi line at its top and the 1px --lo line
+   at its bottom (--bevel). No blur on them, and no thick or coloured left edge on any card.
+   ===================================================================================================== */
+.side { position: relative; z-index: 0; }
+.conv { position: relative; z-index: 1; }
+/* the open tab: the card's colour, round on the left, its right end under the card; no 1px edges, no inner curves */
+.side .row[aria-current="true"] { border-color: transparent; border-radius: 10px 0 0 10px; }
+.side .row[aria-current="true"] .cap { display: none; }
+
+/* the background panel's cards: raised, a 1px border all round (the viewed one's turns ink, R7.1) */
+.card, .main-row { background: var(--raise); box-shadow: var(--bevel); }
+.card:hover { background: var(--raise-2); }
+.card.sched:hover { background: var(--raise); }
+.rv { box-shadow: var(--bevel); }
+/* the Needs you card: raised over the transcript's end, its 1px line above, its head lit along the top */
+.dock-inner > .qa-card { border-top-color: var(--line); background: var(--raise); box-shadow: inset 0 -1px 0 var(--lo); }
+.nd-head { box-shadow: inset 0 1px 0 var(--hi); }
+/* the message box: a step above the card under a 1px line, lit along its top */
+.composer { border-top-color: var(--line); background: var(--raise); box-shadow: inset 0 1px 0 var(--hi); }
+/* pills and chips: lit along the top, a darker bottom line */
+.btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -1px 0 rgba(0, 0, 0, .18); }
+.kind { box-shadow: inset 0 -1px 0 var(--lo); }
+.md pre > .copy { box-shadow: var(--bevel); }

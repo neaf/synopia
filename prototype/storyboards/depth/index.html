@@ -1,0 +1,59 @@
+<!-- Design history, not the spec: docs/requirements.md (R4.1, R7.1 and section 11, "Depth") wins where it differs. All data shown is invented fixture data. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synopia depth: before and after</title>
+<style>
+  :root { --frame: #2E3E52; --ink: #1F2328; --ink-2: #4B535C; --line: #D3DAE3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: url("../../../app/web/img/grain.png") 0 0 / 128px 128px, var(--frame); color: var(--ink); font: 14px/1.5 "Atkinson Hyperlegible Next", system-ui, sans-serif; }
+  main { max-width: 1680px; margin: 24px auto; padding: 28px 32px 40px; background: #fff; border-radius: 12px; box-shadow: 0 2px 16px rgba(6,12,20,.3), 0 16px 32px -18px rgba(6,12,20,.7); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 36px 0 10px; display: flex; align-items: center; gap: 12px; }
+  h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  p, ul { margin: 0 0 8px; max-width: 80ch; color: var(--ink-2); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-items: start; }
+  figure { margin: 0; }
+  figcaption { font-weight: 700; margin: 0 0 6px; }
+  img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  .narrow img { max-width: 360px; }
+  code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Synopia depth: before and after</h1>
+  <p>The record of the depth change the user decided on 2 December 2026, after <code>prototype/storyboards/depth-storyboard.html</code>. Left is the slate restyle before it, right is after. The shots are of the app on the invented fixture sessions, with the marks still.</p>
+  <ul>
+    <li>The open tab: "Let's just stick to the outside shadow." The conversation card lies above the sidebar, and its soft shadow falls across the tab's end. No 1px edges and no curves at the join.</li>
+    <li>Everything else: "I like a little 3D but keep sharpness. For instance, the subs panel cards have drop shadow. They shouldn't." Inner elements get hard edges: a 1px border, a raised background (<code>--raise</code>), a 1px lit line at the top (<code>--hi</code>) and a 1px darker line at the bottom (<code>--lo</code>). There is no blur on them.</li>
+    <li>"I also explicitly don't like the thicker border on the left of the subs cards." No card has a thick or coloured left edge. The item you're viewing keeps its even 1px ink border.</li>
+    <li>A bug fixed along the way: a subagent with no description now shows its prompt's first line, so no sidebar line has a mark with no name. You can see it in the open-tab shots.</li>
+  </ul>
+  <p>Look first at the tab's right end, then at the background panel's cards.</p>
+
+  <h2>The open tab in the middle of the list, light</h2>
+  <div class="pair narrow"><figure><figcaption>Before</figcaption><img src="shots/tab-light-before.png" alt="The open tab before, light"></figure><figure><figcaption>After</figcaption><img src="shots/tab-light-after.png" alt="The open tab after, light"></figure></div>
+  <h2>The open tab in the middle of the list, dark</h2>
+  <div class="pair narrow"><figure><figcaption>Before</figcaption><img src="shots/tab-dark-before.png" alt="The open tab before, dark"></figure><figure><figcaption>After</figcaption><img src="shots/tab-dark-after.png" alt="The open tab after, dark"></figure></div>
+
+  <h2>The background panel with several cards, light</h2>
+  <div class="pair narrow"><figure><figcaption>Before</figcaption><img src="shots/panel-light-before.png" alt="The panel before, light"></figure><figure><figcaption>After</figcaption><img src="shots/panel-light-after.png" alt="The panel after, light"></figure></div>
+  <h2>The background panel with several cards, dark</h2>
+  <div class="pair narrow"><figure><figcaption>Before</figcaption><img src="shots/panel-dark-before.png" alt="The panel before, dark"></figure><figure><figcaption>After</figcaption><img src="shots/panel-dark-after.png" alt="The panel after, dark"></figure></div>
+
+  <h2>A Needs you card and the message box, light</h2>
+  <div class="pair"><figure><figcaption>Before</figcaption><img src="shots/needs-light-before.png" alt="Needs you before, light"></figure><figure><figcaption>After</figcaption><img src="shots/needs-light-after.png" alt="Needs you after, light"></figure></div>
+  <h2>A Needs you card and the message box, dark</h2>
+  <div class="pair"><figure><figcaption>Before</figcaption><img src="shots/needs-dark-before.png" alt="Needs you before, dark"></figure><figure><figcaption>After</figcaption><img src="shots/needs-dark-after.png" alt="Needs you after, dark"></figure></div>
+
+  <h2>The main view, light</h2>
+  <div class="pair"><figure><figcaption>Before</figcaption><img src="shots/main-light-before.png" alt="Main view before, light"></figure><figure><figcaption>After</figcaption><img src="shots/main-light-after.png" alt="Main view after, light"></figure></div>
+  <h2>The main view, dark</h2>
+  <div class="pair"><figure><figcaption>Before</figcaption><img src="shots/main-dark-before.png" alt="Main view before, dark"></figure><figure><figcaption>After</figcaption><img src="shots/main-dark-after.png" alt="Main view after, dark"></figure></div>
+</main>
+</body>
+</html>

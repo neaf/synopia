@@ -252,8 +252,10 @@ test('subagents: meta, running rule, fork, For review and a file without meta', 
   assert.deepEqual(a1, {
     id: 'aaaa0001', type: 'Explore', fork: false, description: 'Find the demo config', toolUseId: 'toolu_ag1',
     model: 'haiku', depth: 1, finished: true, running: false, review: false, stopped: false, waiting: false,
-    start: '2026-11-20T13:00:06.000Z', end: '2026-11-20T13:01:50.000Z', total: 2,
+    start: '2026-11-20T13:00:06.000Z', end: '2026-11-20T13:01:50.000Z', total: 2, prompt: 'Find the demo config.',
   });
+  // no meta, so no description: its prompt's first line is its name (2026-12-02)
+  assert.deepEqual([main.getAgent('aaaa0005')!.description, main.getAgent('aaaa0005')!.prompt], ['', 'A subagent whose meta has not arrived.']);
   assert.equal(main.getAgent('aaaa0003')!.fork, true);
   assert.equal(main.getAgent('aaaa0004')!.review, true);
   assert.equal(main.getAgent('aaaa0002')!.finished, false);
