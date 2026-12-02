@@ -139,7 +139,12 @@ const DEPTH = `(() => {
   const blurred = inner.filter((e) => parts(getComputedStyle(e).boxShadow).some((p) => blur(p) > 0)).map((e) => e.className);
   const uneven = [...document.querySelectorAll('.card, .main-row, .rv')].filter((e) => (s => ['Top', 'Right', 'Bottom'].some((d) => s['border' + d + 'Width'] !== s.borderLeftWidth))(getComputedStyle(e))).map((e) => e.className);
   const bevel = [...document.querySelectorAll('.card, .main-row')].every((e) => /inset/.test(getComputedStyle(e).boxShadow));
-  const panel = [...document.querySelectorAll('.panel')].every((e) => parts(getComputedStyle(e).boxShadow).some((p) => blur(p) === 16));
+  /* the two main panels' blur is on the frame's pseudo-element in their cell, on a layer of its own, never on the
+     panel itself (docs/WKWebView and AppKit.md, "the frame and the main panels' shadow repaint with the content") */
+  const conv = document.querySelector('.conv'), cell = (e) => e.matches('.conv > .thread') ? '::before' : e.matches('.conv > .rail') ? '::after' : null;
+  const panel = [...document.querySelectorAll('.panel')].every((e) => (c => c
+    ? !parts(getComputedStyle(e).boxShadow).some((p) => blur(p) > 0) && parts(getComputedStyle(conv, c).boxShadow).some((p) => blur(p) === 16) && getComputedStyle(conv, c).willChange === 'transform'
+    : parts(getComputedStyle(e).boxShadow).some((p) => blur(p) === 16))(cell(e)));
   const tab = document.querySelector('#groups .row[aria-current="true"]'), ts = tab && getComputedStyle(tab);
   const tabOk = !!tab && ts.borderTopColor === 'rgba(0, 0, 0, 0)' && ts.borderTopLeftRadius === '10px' && ts.borderTopRightRadius === '0px' && [...tab.querySelectorAll('.cap')].every((c) => getComputedStyle(c).display === 'none');
   const above = +getComputedStyle(document.querySelector('.conv')).zIndex > +getComputedStyle(document.querySelector('.side')).zIndex;
@@ -153,10 +158,12 @@ check('every sidebar sub-line has a name; one with no description takes its prom
   return ls.length > 0 && ls.every(l => l.querySelector('b')?.textContent.trim()) && ls.some(l => l.textContent.includes('A subagent whose meta has not arrived.'));
 })()`), await ev(`[...document.querySelectorAll('#groups .r-agent:not(.r-review)')].map(l => l.textContent.trim())`));
 check('no transition on the page', await ev(`[...document.querySelectorAll('body, body *')].every(e => { const s = getComputedStyle(e); return s.transitionDuration.split(',').every(d => parseFloat(d) === 0); })`));
-// the frame is the darkest surface, under the grain; the switch back is instant: the slate frame in the same frame
-check('dark: the frame (#161D26, with the grain) is darker than the cards (#242D38)', await ev(`(s => s.backgroundColor === 'rgb(22, 29, 38)' && s.backgroundImage.includes('grain.png') && getComputedStyle(document.querySelector('.panel')).backgroundColor === 'rgb(36, 45, 56)')(getComputedStyle(document.body))`));
+// the frame is the darkest surface, under the grain; the switch back is instant: the slate frame in the same frame.
+// The grain is the root's fixed background only, painted once on its own layer; the body draws none.
+check('dark: the frame (#161D26, with the grain) is darker than the cards (#242D38)', await ev(`(s => s.backgroundColor === 'rgb(22, 29, 38)' && s.backgroundImage.includes('grain.png') && s.backgroundAttachment.startsWith('fixed')
+  && getComputedStyle(document.body).backgroundImage === 'none' && getComputedStyle(document.querySelector('.panel')).backgroundColor === 'rgb(36, 45, 56)')(getComputedStyle(document.documentElement))`));
 await ev(`document.getElementById('theme').click()`); // dark now: the switch picks light
-check('the switch is instant: light at once (the slate frame #2E3E52)', await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(46, 62, 82)'`));
+check('the switch is instant: light at once (the slate frame #2E3E52)', await ev(`getComputedStyle(document.documentElement).backgroundColor === 'rgb(46, 62, 82)'`));
 check('light: the same depth, hard-edged inside, soft only under the main panels', depthOk(await ev(DEPTH)), await ev(DEPTH));
 // the same states in light, for the side-by-side review
 for (const sid of sids) { await ev(`document.querySelector('#groups .row[data-id="${sid}"]').click()`); await sleep(500); await shot(sid.slice(0, 8)); }

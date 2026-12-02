@@ -28,7 +28,8 @@
   --bash: #F778BA; --band: #2B3746; --setting: #B89CF0; --setting-band: #2F2A40;
   --dot-amber: #E3B341; --dot-green: #3FB950;
   --add-bg: #2A4234; --del-bg: #482D31; --sel: #1F3B5C; --guide: #5A6878;
-  --card-depth: inset 0 1px 0 rgba(255, 255, 255, .05), 0 2px 16px rgba(0, 0, 0, .65), 0 16px 32px -18px rgba(0, 0, 0, .85);
+  --card-lit: inset 0 1px 0 rgba(255, 255, 255, .05); --card-shadow: 0 2px 16px rgba(0, 0, 0, .65), 0 16px 32px -18px rgba(0, 0, 0, .85);
+  --card-depth: var(--card-lit), var(--card-shadow);
   /* the inner elements' hard depth, as in light: a lighter step, a faint lit top line, a dark bottom line */
   --raise: #2A3441; --raise-2: #313C4A; --hi: rgba(255, 255, 255, .07); --lo: rgba(0, 0, 0, .32);
   --k-sub: #3FB950; --k-fork: #BC8CFF; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-cron: #ADBAC7;

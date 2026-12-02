@@ -1030,6 +1030,9 @@ html.in-app:not(.fullscreen) .side-head { padding-top: 3.5px; }
   --setting: #7048B8; --setting-band: #F3EFFA;
   /* the main panels' one soft shadow on the frame, which also falls across the open tab (depth, 2026-12-02) */
   --card-depth: 0 2px 16px rgba(6, 12, 20, .30), 0 16px 32px -18px rgba(6, 12, 20, .70);
+  /* its parts, for the main panels whose blur sits on a layer of its own (below): the blur, and a lit top line
+     inside the card (dark mode only) */
+  --card-shadow: var(--card-depth); --card-lit: 0 0 transparent;
   /* the inner elements' hard depth (2026-12-02): a background step above the card, a 1px lighter top line inside,
      a 1px darker bottom line inside; never a blur */
   --raise: #F8FAFC; --raise-2: #EEF2F6; --hi: rgba(255, 255, 255, .9); --lo: rgba(16, 28, 44, .10);
@@ -1038,9 +1041,11 @@ html.in-app:not(.fullscreen) .side-head { padding-top: 3.5px; }
   /* the grain: one 256 px tile at 128 CSS px (img/grain.mjs makes it), under the frame's colour only */
   --grain: url("../img/grain.png") 0 0 / 128px 128px;
 }
-/* the grain stays crisp; everything drawn inside the page scales smoothly as before */
-html, body { background: var(--grain), var(--frame); image-rendering: pixelated; }
-.app > * { image-rendering: auto; }
+/* the grain, crisp, drawn once: the root's own background, fixed, which the engine keeps on a layer of its own under
+   the page, painted once; the body draws none, so a repaint in the sidebar never draws the grain again
+   (docs/WKWebView and AppKit.md, "Quirk: the frame and the main panels' shadow repaint with the content") */
+html { background: var(--grain) fixed, var(--frame); image-rendering: pixelated; }
+body { background: none; image-rendering: auto; }
 /* what covers the main area (the Open list and its kin, the file preview) is the frame too, its cards on it */
 .app > .open-list, .app > .preview { background: var(--grain) fixed, var(--frame); image-rendering: pixelated; padding: 10px 10px 10px 0; }
 .app > .open-list > *, .app > .preview > * { image-rendering: auto; }
@@ -1083,6 +1088,17 @@ html, body { background: var(--grain), var(--frame); image-rendering: pixelated;
 /* ---------- the cards: the conversation and the background panel float on the frame ---------- */
 .conv { padding: 10px 10px 10px 0; gap: 10px; }
 .panel { border-color: transparent; border-radius: 10px; box-shadow: var(--card-depth); }
+/* the two main panels' shadow is drawn by the frame's grid, not by the panels: a pseudo-element in each panel's cell,
+   on a layer of its own under it, painted once; text, marks and tickers changing in a panel never redraw the blur
+   (docs/WKWebView and AppKit.md, same quirk). The background panel's shadow falls across the conversation's edge, as when each panel drew its own: it sits
+   over the conversation and under the background panel. */
+.conv > .panel { box-shadow: var(--card-lit); }
+.conv::before, .conv::after { content: ""; grid-row: 1; border-radius: 10px; box-shadow: var(--card-shadow); pointer-events: none; will-change: transform; }
+.conv::before { grid-column: 1; z-index: -1; }
+.conv::after { grid-column: 2; z-index: 0; }
+.conv > .rail { z-index: 1; }
+.conv:not(:has(> .thread))::before, .conv:not(:has(> .rail))::after { display: none; }
+@media (max-width: 990px) { .conv > .rail, .conv::after { grid-column: 1; grid-row: 2; } }
 @media (max-width: 684px) { .conv, .app > .open-list, .app > .preview { padding-left: 10px; } }
 
 /* a heading in the background panel: bold, then a thin rule to its count */
