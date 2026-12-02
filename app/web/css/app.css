@@ -1117,8 +1117,7 @@ html, body { background: var(--grain), var(--frame); image-rendering: pixelated;
 /* the Needs you card: raised over the transcript's end, its 1px line above, its head lit along the top */
 .dock-inner > .qa-card { border-top-color: var(--line); background: var(--raise); box-shadow: inset 0 -1px 0 var(--lo); }
 .nd-head { box-shadow: inset 0 1px 0 var(--hi); }
-/* the message box: a step above the card under a 1px line, lit along its top */
-.composer { border-top-color: var(--line); background: var(--raise); box-shadow: inset 0 1px 0 var(--hi); }
+/* the message box keeps no fill of its own: its fill and edge are the mode indicator (R9.2), the band in insert mode */
 /* pills and chips: lit along the top, a darker bottom line */
 .btn.primary { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .18), inset 0 -1px 0 rgba(0, 0, 0, .18); }
 .kind { box-shadow: inset 0 -1px 0 var(--lo); }
