@@ -119,6 +119,13 @@ function harness(list: () => Proc[] | null, o: { calls?: Record<string, BashCall
   return { d, changed, signals, calls, at: (ms: number) => { now = ms; }, later: (ms: number) => { now += ms; } };
 }
 const settle = () => new Promise((r) => setTimeout(r, 30));
+// the file reads run on their own (a scan starts them, never awaits them): waited for by what they leave, not a sleep
+async function until(ok: () => boolean, what: string): Promise<void> {
+  for (const end = Date.now() + 10_000; !ok();) {
+    if (Date.now() > end) throw new Error(`never: ${what}`);
+    await new Promise((r) => setTimeout(r, 10));
+  }
+}
 
 test('Detached: one run per Bash call, named by the call, its leftovers its members (2026-12-01)', async () => {
   const tests = call('toolu_tests', T(12, 10, 0), T(12, 10, 20), 'Run the browser tests', 'npx playwright test');
@@ -249,7 +256,7 @@ test('Detached: its view is a terminal with the tail of its top member\'s stdout
   const terms = new Terms({ tickMs: 1 });
   const h = harness(() => procs, { terms, stdout: { 400: { kind: 'file', path: file } } });
   await h.d.scan();
-  await settle();
+  await until(() => terms.get(h.d.of(S1)[0]?.id ?? '')?.snapshot().data === 'step 1\n', 'the file\'s first read');
   const r = h.d.of(S1)[0];
   assert.equal(r.out, 'file');
   assert.equal(r.path, file);
@@ -263,7 +270,7 @@ test('Detached: its view is a terminal with the tail of its top member\'s stdout
   fs.appendFileSync(file, 'done\n');
   procs = [...base];
   await h.d.scan();
-  await settle();
+  await until(() => !term.live, 'its terminal ended');
   assert.equal(term.snapshot().data, 'step 1\nstep 2\ndone\n', 'the last lines read at its end');
   assert.equal(term.live, false);
 });

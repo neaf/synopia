@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
 import type { ChildProcess, StdioOptions } from 'node:child_process';
 import { once } from 'node:events';
+import { after } from 'node:test';
 import { WebSocket } from 'ws';
 import { readDaemonInfo } from '../src/daemon-files.ts';
 import type { DaemonInfo } from '../src/daemon-files.ts';
@@ -17,6 +18,17 @@ const BACKEND = new URL('..', import.meta.url).pathname;
 const WEB = new URL('../../web', import.meta.url).pathname;
 
 export const tmp = (name = 'daemon') => mkdtempSync(join(tmpdir(), `synopia-${name}-`));
+
+// Every state folder a daemon of this test file runs on. When the file ends (its tests done, or the
+// runner's SIGTERM, or Ctrl-C), whatever still names one is SIGKILLed: a check that failed before its
+// own stop, or a handover's new daemon, would otherwise keep the file's process, and the whole run, alive
+// and outlive it (a daemon without --no-parent lives on by design).
+const owned = new Set<string>();
+export function own(stateDir: string): string { owned.add(stateDir); return stateDir; }
+function killOwned(): void { for (const d of owned) killAll(d); owned.clear(); }
+after(killOwned);
+process.on('exit', killOwned);
+for (const [sig, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]] as const) process.once(sig, () => { killOwned(); process.exit(128 + n); });
 
 export async function waitFor<T>(get: () => T | null | undefined | false, ms = 15_000, what = 'a condition'): Promise<T> {
   const end = Date.now() + ms;
@@ -45,7 +57,7 @@ export type Daemon = { child: ChildProcess; info: DaemonInfo; stateDir: string; 
 
 // `args` follow `--state-dir`; the daemon is ready once its daemon.json names its pid.
 export async function startDaemon(args: string[], opts: { stateDir?: string; main?: string; stdio?: StdioOptions } = {}): Promise<Daemon> {
-  const stateDir = opts.stateDir ?? tmp('state');
+  const stateDir = own(opts.stateDir ?? tmp('state'));
   const child = spawn(process.execPath, [...NODE_FLAGS, opts.main ?? MAIN, '--state-dir', stateDir, ...args], { stdio: opts.stdio ?? ['ignore', 'pipe', 'pipe'] });
   const exited = once(child, 'exit');
   const info = await Promise.race([

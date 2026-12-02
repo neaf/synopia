@@ -13,6 +13,7 @@ import {
 } from '../src/daemon-files.ts';
 import type { DaemonInfo } from '../src/daemon-files.ts';
 import { procStart } from '../src/macos.ts';
+import { own } from './daemon-harness.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'synopia-files-'));
 const MAIN = new URL('../src/main.ts', import.meta.url).pathname;
@@ -162,7 +163,7 @@ test('eight starters racing for a stale lock: exactly one wins', async () => {
 });
 
 test('a second backend on the same state folder exits 3, the first ends on SIGTERM', async () => {
-  const dir = tmp();
+  const dir = own(tmp());
   const first = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--no-parent', '--state-dir', dir, '--claude-dir', tmp()], { stdio: ['pipe', 'pipe', 'pipe'] });
   const [line] = (await once(createInterface({ input: first.stdout! }), 'line')) as [string];
   const hello = JSON.parse(line);

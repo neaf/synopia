@@ -68,7 +68,10 @@ fi
 
 # Page checks: headless Chrome against the scripted SDK, each in its own Chrome and backend
 if [ $page -eq 1 ]; then
-  if "$app"/web/dev/cdp/run.sh all >"$out" 2>&1; then
+  # waited as a background child, so a TERM or Ctrl-C here reaches it at once and each run's teardown runs
+  "$app"/web/dev/cdp/run.sh all >"$out" 2>&1 & pages=$!
+  trap 'kill -TERM "$pages" 2>/dev/null; wait "$pages"; exit 130' INT TERM
+  if wait "$pages"; then
     echo "page: pass ($(grep -c '^[a-z]* *pass ' "$out") checks)"
   else
     failed=1
