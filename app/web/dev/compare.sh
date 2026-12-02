@@ -18,6 +18,7 @@ rm -rf "$OUT"
 mkdir -p "$OUT/proto/prototype" "$OUT/proto/app/web" "$OUT/shots" "$OUT/state"
 cp "$ROOT/prototype/app.html" "$OUT/proto/prototype/app.html"
 cp -R "$WEB/icon" "$OUT/proto/app/web/icon" # app.html links ../app/web/icon
+cp -R "$WEB/img" "$OUT/proto/app/web/img"   # and the frame's grain, ../app/web/img/grain.png
 node --experimental-strip-types --disable-warning=ExperimentalWarning "$DEV/build-proto-fixture.ts" "$FIXTURE" "$OUT/proto/prototype" >/dev/null
 
 SYNOPIA_DEV_PORT=$PORT SYNOPIA_DEV_STATE="$OUT/state" "$APP/dev.sh" --script >"$OUT/backend.out" 2>&1 &

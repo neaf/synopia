@@ -1,15 +1,15 @@
 /* Dark mode (requirements section 11), loaded after app.css and preview.css. theme.js and theme-switch.js set <html data-theme>:
    the system's appearance until the switch in the sidebar footer picks one. The layout reads as in the light
-   theme: the sidebar (#22272E, unchanged) stays the darkest surface, the canvas a step lighter, the panels a
-   step lighter again; lines stay 1px; text keeps 4.5:1 or more; the marks take the bright set the dark
-   sidebar already uses (R8.4); red stays for needs you. Every rule is prefixed with :root[data-theme="dark"],
+   theme: the frame (#161D26, with the grain), where the sidebar sits, stays the darkest surface, the cards
+   (#242D38) a step lighter (restyle, 2026-12-02); lines stay 1px; text keeps 4.5:1 or more; the marks take
+   the bright set (R8.4); red stays for needs you. Every rule is prefixed with :root[data-theme="dark"],
    which outranks the light rule it replaces. No transition: the switch is instant. */
 
 /* ---------- the switch: a shaded moon in light mode, a sun in dark mode; no border, no fill, a faint hover tint ---------- */
 .theme-btn { all: unset; box-sizing: border-box; flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; margin-left: -5px;
-  border-radius: 5.5px; color: #9198A1; cursor: pointer; }
-.theme-btn:hover { background: #2D333B; color: #E6EDF3; }
-.theme-btn:focus-visible { outline: 2px solid #58A6FF; outline-offset: 1px; }
+  border-radius: 5.5px; color: var(--frame-ink-3); cursor: pointer; }
+.theme-btn:hover { background: var(--frame-2); color: var(--frame-ink); }
+.theme-btn:focus-visible { outline: 2px solid var(--frame-blue); outline-offset: 1px; }
 .theme-btn svg { width: 14px; height: 14px; display: block; overflow: visible; }
 .theme-btn .sun, :root[data-theme="dark"] .theme-btn .moon { display: none; }
 :root[data-theme="dark"] .theme-btn .sun { display: block; }
@@ -17,12 +17,19 @@
 /* ---------- the palette ---------- */
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --canvas: #2A3038; --side: #22272E; --panel: #333A44; --sub: #2E353E; --line: #535D6A; --line-2: #434B57;
-  --ink: #E6EDF3; --ink-2: #C5CED8; --ink-3: #A3AEBA; --faint: #9AA5B1;
+  /* the frame: the darkest surface, the sidebar on it; its hover and mark-box steps, its line, its text */
+  --frame: #161D26; --frame-2: #1F2833; --frame-3: #232D39; --frame-line: #2C3744; --frame-guide: #4D5B6B;
+  --frame-ink: #E6EDF3; --frame-ink-2: #B4C1D0; --frame-ink-3: #9AA8B8;
+  --frame-red: #FF7B72; --frame-amber: #E3B341; --frame-green: #56D364; --frame-blue: #6CB6FF; --frame-drop: #1C2D41;
+  /* the cards a step lighter */
+  --canvas: #161D26; --side: #161D26; --panel: #242D38; --sub: #29333F; --line: #4A5666; --line-2: #36414E;
+  --ink: #E6EDF3; --ink-2: #C5CED8; --ink-3: #A3AEBA; --faint: #94A1AF;
   --red: #FF7B72; --amber: #E3B341; --green: #56D364; --link: #6CB6FF;
-  --bash: #F778BA; --band: #2C3644;
+  --bash: #F778BA; --band: #2B3746;
   --dot-amber: #E3B341; --dot-green: #3FB950;
-  --add-bg: #2A4234; --del-bg: #482D31; --sel: #1F3B5C; --guide: #606B78;
+  --add-bg: #2A4234; --del-bg: #482D31; --sel: #1F3B5C; --guide: #5A6878;
+  --card-depth: inset 0 1px 0 rgba(255, 255, 255, .05), 0 1px 2px rgba(0, 0, 0, .45), 0 16px 32px -18px rgba(0, 0, 0, .85);
+  --pill-shadow: none;
   --k-sub: #3FB950; --k-fork: #BC8CFF; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-cron: #ADBAC7;
   /* the marks' dark set, as in the sidebar */
   --mk-0550AE: #4493F8; --mk-0B7A82: #39C5CF; --mk-0E6BA8: #58A6FF; --mk-1A7F37: #3FB950; --mk-7CC48F: #2E7D45;
@@ -37,6 +44,11 @@
 :root[data-theme="dark"] ::selection { background: #264F78; }
 :root[data-theme="dark"] .btn.primary { background: #238636; border-color: #2EA043; color: #FFFFFF; }
 :root[data-theme="dark"] .btn.primary:hover { background: #2EA043; }
+/* New session on the dark frame: a pill a step above it; Open session stays quiet */
+:root[data-theme="dark"] .side-foot .btn { background: #2A3542; border-color: #3A4756; color: var(--frame-ink); box-shadow: none; }
+:root[data-theme="dark"] .side-foot .btn:hover { background: #323F4E; border-color: #3A4756; }
+:root[data-theme="dark"] .side-foot .btn.quiet { background: none; border-color: transparent; color: var(--frame-ink-2); }
+:root[data-theme="dark"] .side-foot .btn.quiet:hover { background: var(--frame-2); color: var(--frame-ink); }
 
 /* ---------- sidebar: the open row runs into the dark canvas, so it keeps the dark set too ---------- */
 :root[data-theme="dark"] .side .row[aria-current="true"] { --k-sub: #3FB950; --k-shell: #39C5CF; --k-mon: #58A6FF; --k-fork: #BC8CFF; --k-cron: #ADBAC7;
@@ -79,7 +91,7 @@
 :root[data-theme="dark"] .qa-own { border-color: var(--blue-line); box-shadow: 0 0 0 2px var(--blue-bg); }
 
 /* ---------- the image viewer and the toast ---------- */
-:root[data-theme="dark"] .viewer { background: rgba(42, 48, 56, .94); }
+:root[data-theme="dark"] .viewer { background: rgba(22, 29, 38, .94); }
 :root[data-theme="dark"] .viewer img { box-shadow: var(--shadow); }
 :root[data-theme="dark"] .toast { background: #444C58; color: var(--ink); box-shadow: inset 0 0 0 1px #5B6573; }
 :root[data-theme="dark"] .mark-time { background: #444C58; color: var(--ink); box-shadow: inset 0 0 0 1px #5B6573; }
