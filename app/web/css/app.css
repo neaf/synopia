@@ -166,6 +166,10 @@ details.step > summary::-webkit-details-marker { display: none; }
 /* the band runs from the panel's inner edge (-16px, the log's padding), so its 2.5px edge shows whole */
 .prompt { display: grid; grid-template-columns: 2ch minmax(0, 1fr); background: var(--band); border-left: 2.5px solid var(--link); margin: 3.5px -16px 11px; padding: 3.5px 16px 3.5px 13.5px; }
 .prompt > .g { color: var(--link); }
+/* a setting change (/model, /rename…): violet edge and gear, not your message's blue (R5.5, 2026-12-02) */
+.prompt.setting { border-left-color: var(--setting); background: var(--setting-band); }
+.prompt.setting > .g { color: var(--setting); }
+.prompt.setting code { color: var(--setting); background: none; padding: 0; }
 .prompt .img, .prompt .dim { color: var(--ink-3); }
 /* messages you sent while the turn runs (R5.5): the same band, a still clock in place of `❯` and lighter
    text. When Claude takes one, only the mark and the ink change; nothing changes size */
@@ -1022,6 +1026,8 @@ html.in-app:not(.fullscreen) .side-head { padding-top: 3.5px; }
   /* the cards: white, with slightly bluer lines than before */
   --panel: #FFFFFF; --sub: #F5F7FA; --line: #D3DAE3; --line-2: #E5E9EF;
   --band: #EFF3F8;
+  /* a setting change's line (/model, /rename…): violet, a hue no state uses */
+  --setting: #7048B8; --setting-band: #F3EFFA;
   /* the main panels' one soft shadow on the frame, which also falls across the open tab (depth, 2026-12-02) */
   --card-depth: 0 2px 16px rgba(6, 12, 20, .30), 0 16px 32px -18px rgba(6, 12, 20, .70);
   /* the inner elements' hard depth (2026-12-02): a background step above the card, a 1px lighter top line inside,

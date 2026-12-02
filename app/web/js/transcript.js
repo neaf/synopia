@@ -318,7 +318,7 @@ export function itemsHTML(items, sessionBusy, s) {
   const prompt = (html, ts, key, whole, mid = false) => {
     flush(); if (!mid) endTurn(); putTitles();
     if (ts && day(ts) !== lastDay) { out.push([`day:${key}`, `<div class="done">${day(ts)}</div>`]); lastDay = day(ts); }
-    out.push(whole ? [`bang:${key}`, whole] : [`you:${key}`, band(html, ts)]);
+    out.push(whole ? [whole.startsWith('<div class="prompt setting"') ? `you:${key}` : `bang:${key}`, whole] : [`you:${key}`, band(html, ts)]);
     if (!mid) { turnStart = ts; turnKey = key; turnMs = null; }
   };
   for (const it of items) {
@@ -332,7 +332,7 @@ export function itemsHTML(items, sessionBusy, s) {
     if (it.k === "resumed") { prompt(null, it.ts, it.id, `<div class="done retitle resumed">Resumed after the credential refresh</div>`); turnMs = it.workedMs || null; lastTs = it.ts; continue; }
     /* a scheduled task fired (2026-11-30): its prompt opens Claude's turn, as the task's line with the clock mark, not your band */
     if (it.k === "sched") { prompt(null, it.ts, it.id, `<div class="ln sched"><span class="g"${markAt(it.ts)}>${ind("s_cron")}</span><div><span class="name">Scheduled task</span><div class="md">${md(it.text || "")}</div></div></div>`); turnMs = it.workedMs || null; lastTs = it.ts; continue; }
-    if (it.k === "you") { const mid = !!it.queued && !!turnStart && !turnMs; prompt(youBody(it, view), it.ts, it.id, null, mid); turnMs = it.workedMs || (mid ? turnMs : null); lastTs = it.ts; continue; }
+    if (it.k === "you") { const mid = !!it.queued && !!turnStart && !turnMs; prompt(youBody(it, view), it.ts, it.id, it.setting ? settingBand(it.text || "", it.ts) : null, mid); turnMs = it.workedMs || (mid ? turnMs : null); lastTs = it.ts; continue; }
     /* a bash-mode command: on your prompt's band. Synopia's end of one starts Claude's turn (R5.13, 2026-11-27),
        so its row is that turn's start; one a running turn took in from its queue (or that runs during a turn)
        is `mid`, as a queued message is: the turn goes on through it */
@@ -442,6 +442,8 @@ export const heldHTML = s => (s.held || []).map((t, i) => [`held:${i}:${t.length
    from the backend, `queued:<id>:<n>`), or a count when the transcript holds none of them. A queued one
    is the same band with a still clock in place of `❯` and lighter text: it waits, it doesn't run. */
 const band = (body, ts = null) => `<div class="prompt"><span class="g"${markAt(ts)}>❯</span><div class="md">${body}</div></div>`;
+/* a slash command that changes the session, not a message to Claude (R5.5, 2026-12-02): its own colour and a gear */
+const settingBand = (text, ts = null) => `<div class="prompt setting"><span class="g"${markAt(ts)}>⚙</span><div class="md"><code>${esc(text)}</code></div></div>`;
 const youBody = (m, agent) => `${m.images && !m.imgs?.length ? `<p class="img">[${m.images} pasted image${m.images > 1 ? "s" : ""}]</p>` : ""}${md(m.text || "")}${thumbsHTML(m.imgs, current, agent, "your message")}`;
 /* messages you sent while the turn runs, oldest first, below the live line (what's working began before
    it), as the CLI shows queued input. Once its prompt item is in, that shows instead, above the live line. */

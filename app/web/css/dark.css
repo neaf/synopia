@@ -25,7 +25,7 @@
   --canvas: #161D26; --side: #161D26; --panel: #242D38; --sub: #29333F; --line: #4A5666; --line-2: #36414E;
   --ink: #E6EDF3; --ink-2: #C5CED8; --ink-3: #A3AEBA; --faint: #94A1AF;
   --red: #FF7B72; --amber: #E3B341; --green: #56D364; --link: #6CB6FF;
-  --bash: #F778BA; --band: #2B3746;
+  --bash: #F778BA; --band: #2B3746; --setting: #B89CF0; --setting-band: #2F2A40;
   --dot-amber: #E3B341; --dot-green: #3FB950;
   --add-bg: #2A4234; --del-bg: #482D31; --sel: #1F3B5C; --guide: #5A6878;
   --card-depth: inset 0 1px 0 rgba(255, 255, 255, .05), 0 2px 16px rgba(0, 0, 0, .65), 0 16px 32px -18px rgba(0, 0, 0, .85);

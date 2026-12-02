@@ -40,6 +40,7 @@ export type Item = {
   cmd?: string; sh?: BashOutput; // bang: a bash-mode command (`!`) and its output, from Synopia or the CLI (R5.13)
   title?: string; by?: 'claude' | 'you'; // title: the shown title changed to this, renamed by you (custom-title) or by Claude
   text?: string; images?: number; workedMs?: number; // you (workedMs also a bang that started a turn); sched: the fired task's prompt
+  setting?: true; // you: a slash command that changes the session, not a message to Claude (SETTING_COMMAND, R5.5)
   queued?: boolean; // you, bang: a message a running turn took in from its queue (a `queued_command`), not a turn's start
   // you: an interrupt marker. `interrupted`: you stopped the turn; `turnedDown`: you turned a tool
   // down and Claude carries on (docs/Claude Code transcripts.md#interrupts).
@@ -93,6 +94,10 @@ export type OutEvent = { n: number; ts: string | null; text: string };
 // result names it), a monitor's events.
 export type BgOutput = { kind: 'shell' | 'monitor'; file: string | null; events: OutEvent[] };
 
+// The CLI's own commands that change the session (its model, name, effort, servers, permissions, view) and send
+// Claude nothing (2026-12-02, the user: "It's more like a session/setting change than my message to a model"). A
+// skill or a custom command is a message to Claude and stays a prompt band. The names are the CLI's built-ins.
+const SETTING_COMMAND = /^\/(model|effort|rename|fast|mcp|rules|config|permissions|output-style|add-dir|theme|vim|clear|plugin|hooks|agents|statusline|login|logout)(\s|$)/;
 const MAX_TEXT = 6000;
 const MAX_BANG_CMD = 4000;
 const MAX_DIFF_LINES = 400;
@@ -820,7 +825,7 @@ export class Transcript {
     if (body.kind === 'command') {
       const rename = /^\/rename(\s|$)/.test(body.text);
       if (!rename) this.releaseTitle();
-      r.lastYou = this.put({ id: uuid, k: 'you', ts: u.ts, text: body.text });
+      r.lastYou = this.put({ id: uuid, k: 'you', ts: u.ts, text: body.text, ...(SETTING_COMMAND.test(body.text) ? { setting: true } : {}) });
       r.turnOpen = true;
       r.afterMarker = false;
       this.opened(u.ts);
