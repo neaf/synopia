@@ -26,7 +26,7 @@ These requirements come from a day of prototyping against the user's real sessio
   - each deliverable waiting for review (a finished `For review: ` subagent not yet marked reviewed, R10.1; the same count as "N to review" in the sidebar)
   - Closed sessions don't count. At 0 there is no badge. No notifications: they were rejected (2026-11-23).
 - R2.7 The window has an integrated title bar, the unified look of Slack and Linear (decided 2026-11-24):
-  - no visible title bar: the traffic lights sit over the dark sidebar's top-left, in a strip of the sidebar colour. The window keeps the title "Synopia" for Mission Control and the Window menu.
+  - no visible title bar: the traffic lights sit over the sidebar's top-left, in a strip of the slate frame (the page shows through it, grain and all; 2026-12-02). The window keeps the title "Synopia" for Mission Control and the Window menu.
   - a drag on the sidebar's top strip, beside the traffic lights, moves the window, and a double-click on it does what the system setting "Double-click a window's title bar to" says (zoom, minimise or nothing). Nothing interactive sits under the strip, and a drag anywhere else (sidebar drag and drop) never moves the window.
   - the sidebar's "Synopia" heading sits below the traffic lights.
   - the main area has no strip (decided 2026-11-24): the session header starts at the canvas's 9 px gap from the window top, as in Slack and Linear, and everything in it is a normal click. Dragging by the header isn't needed.
@@ -123,7 +123,7 @@ These requirements come from a day of prototyping against the user's real sessio
 
 ## 4. Sidebar
 
-- R4.1 The sidebar is dark (`#22272E`), the only dark area. The open session's row is a light cut-out in the canvas colour that runs into the main area, like a tab. It has rounded corners on the left and curves into the canvas on the right.
+- R4.1 The sidebar sits on the slate frame (`#2E3E52`, section 11), with no surface of its own; it is the only dark area. The open session's row is a white cut-out in the card colour that meets the sidebar edge and runs into the conversation card, like a tab. It has rounded corners on the left and curves into the card on the right (restyle, 2026-12-02).
 - R4.2 Rows are flat. Each row shows, in this order:
   - the status mark, in a small rounded 1px box, on the title line
   - the title
@@ -416,7 +416,11 @@ The conversation pane is one panel from the title down (2026-11-25, prototype/co
 
 ## 11. Visual system
 
-- Light theme, with visible panels: the conversation (header, transcript and message box as one panel, R5) and background work. The canvas is `#EDEFF2` and the panels are white.
+- A slate frame with grain, content on light cards (restyle, 2026-12-02: the author, after `prototype/storyboards/restyle/compare.html`: "I like the restyle").
+  - The window is one slate frame, `#2E3E52`, under a fine static grain: our own generated 256px tile shown at 128px (`app/web/img/grain.png`, made by `grain.mjs` beside it). The grain sits under the frame only, never under text.
+  - The sidebar sits on the frame with no surface of its own: text and pale pills `#E8EEF5`, hover `#37495E`, mark boxes `#3C4F65`, lines `#46596F`, and a lighter set of status colours for contrast on slate (red `#FF8A80`).
+  - The conversation (header, transcript and message box as one card, R5) and background work float on the frame as white cards with rounded corners and a soft depth. The open session's row is a white tab that meets the sidebar edge and runs into the conversation card.
+  - Buttons are pills.
 - UI font: Atkinson Hyperlegible Next. Transcript: JetBrains Mono NL.
   - Both fonts ship with the app in `app/web/fonts` (both OFL, license beside each). The page loads no font from the network, so offline and blocked runs keep the transcript grid (2026-11-24).
 - Sizes are 81% of the first draft (two 90% steps); the transcript is 12px.
@@ -431,7 +435,7 @@ The conversation pane is one panel from the title down (2026-11-25, prototype/co
 - Dark mode. The light theme is the default look; a dark theme is also available.
   - By default the page follows the system appearance (macOS Light or Dark, `prefers-color-scheme`), live.
   - The switch is a shaded icon at the left of the sidebar footer, before "Open session" and "New session": a moon in light mode ("Dark mode"), a sun in dark mode ("Light mode"), with no border and no background. A click picks the other theme and keeps it with the UI state (R3.9), whatever the system does after. Alt-click follows the system again.
-  - The layout reads the same: the sidebar (`#22272E`) stays the darkest surface, the canvas (`#2A3038`) and the panels (`#333A44`) a step lighter each. Lines stay 1px and visible, text keeps WCAG AA contrast, the marks use the sidebar's bright dark set (R8.4), and red stays for needs you.
+  - The layout reads the same: the frame (`#161D26`, with the grain), where the sidebar sits, stays the darkest surface, and the cards (`#242D38`) are a step lighter (2026-12-02). Lines stay 1px and visible, text keeps WCAG AA contrast, the marks use the sidebar's bright dark set (R8.4), and red stays for needs you.
   - Everything has a dark variant, so no light patch is left: diffs and their gutters, code, tables, the needs-you cards, the Open list, the slash menu and model picker, toasts, the image viewer, the background panel's tree and the Main conversation card's tints, and the message box's insert band. The file preview asks `bat` for its dark theme (Coldark-Dark, as bat has no GitHub Dark).
   - The switch is instant, with no transition.
 

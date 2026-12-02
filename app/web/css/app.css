@@ -966,7 +966,7 @@ button.acc:hover { background: var(--sub); }
    The traffic lights sit in the sidebar's top --titlebar, and the shell's
    native drag strip covers just that: the sidebar column's top (270px, kept in
    sync with sidebarWidth in TitleBar.swift). So only the sidebar starts below
-   it; the main area keeps its 9px canvas gap from the window top, as in Slack
+   it; the main area keeps its 10px frame gap from the window top, as in Slack
    and Linear, and every click there goes to the page. The shell also sets
    --titlebar inline to the title bar's measured height (32px on macOS 26). In
    a browser and in fullscreen it is 0. */
@@ -1005,3 +1005,87 @@ html.in-app:not(.fullscreen) .side-head { padding-top: 3.5px; }
 .status.creds .runrow { flex: 1 0 100%; margin: 2px 0 0 0; }
 .status.creds .runrow::before { inset: -2px -6px; }
 .status.creds .runrow .cmd { color: var(--ink); }
+
+/* =====================================================================================================
+   Restyle (2026-12-02, "I like the restyle"; prototype/app.html, prototype/storyboards/restyle/compare.html):
+   a blue-grey slate frame with a static grain; the sidebar sits on the frame, the conversation and the
+   background panel float on it as cards; pill buttons. Only surfaces, texture, depth, palette and buttons
+   change: every rule above stays, these come after it and win by order. Marks, shapes and motion are
+   untouched. css/dark.css sets the dark frame and cards.
+   ===================================================================================================== */
+:root {
+  /* the frame: slate, its hover and mark-box steps, its line, its text */
+  --frame: #2E3E52; --frame-2: #37495E; --frame-3: #3C4F65; --frame-line: #46596F; --frame-guide: #63778E;
+  --frame-ink: #E8EEF5; --frame-ink-2: #B4C1D0; --frame-ink-3: #A7B4C4;
+  --frame-red: #FF8A80; --frame-amber: #E8BC4E; --frame-green: #5FDB6E; --frame-blue: #79B8FF;
+  --frame-drop: #203A57;
+  /* the cards: white, with slightly bluer lines than before */
+  --panel: #FFFFFF; --sub: #F5F7FA; --line: #D3DAE3; --line-2: #E5E9EF;
+  --band: #EFF3F8;
+  --card-depth: 0 1px 2px rgba(6, 12, 20, .30), 0 16px 32px -18px rgba(6, 12, 20, .70);
+  --pill-shadow: 0 1px 1px rgba(14, 20, 28, .06);
+  /* the grain: one 256 px tile at 128 CSS px (img/grain.mjs makes it), under the frame's colour only */
+  --grain: url("../img/grain.png") 0 0 / 128px 128px;
+}
+/* the grain stays crisp; everything drawn inside the page scales smoothly as before */
+html, body { background: var(--grain), var(--frame); image-rendering: pixelated; }
+.app > * { image-rendering: auto; }
+/* what covers the main area (the Open list and its kin, the file preview) is the frame too, its cards on it */
+.app > .open-list, .app > .preview { background: var(--grain) fixed, var(--frame); image-rendering: pixelated; padding: 10px 10px 10px 0; }
+.app > .open-list > *, .app > .preview > * { image-rendering: auto; }
+
+/* ---------- the sidebar: on the frame, no surface of its own ---------- */
+.side { background: transparent; color: var(--frame-ink); --guide: var(--frame-guide);
+  --k-sub: var(--frame-green); --k-shell: #4FD3DC; --k-mon: var(--frame-blue); --k-fork: #C9A2FF; }
+.side-head, .side-foot { border-right-color: transparent; }
+.side-foot { border-top-color: var(--frame-line); color: var(--frame-ink-3); }
+.side-head h1, .side .tree .g-name { color: #F4F7FB; }
+.side .conn { color: var(--frame-ink-3); }
+.mem-low { border-right-color: transparent; color: var(--frame-amber); }
+.mem-low .t { color: #DCE4ED; }
+.side .tree.others .g-name { color: var(--frame-ink-3); }
+.side .row:hover { background: var(--frame-2); }
+.side .row .r-title { color: #DCE4ED; }
+.side .row .r-now, .side .row .r-agent { color: var(--frame-ink-3); }
+.side .row[data-state="red"] .r-state { color: var(--frame-red); }
+.side .row[data-state="amber"] .r-state { color: var(--frame-amber); }
+.side .row[data-state="green"] .r-state { color: var(--frame-green); }
+.side .row[data-state="grey"] .r-state { color: var(--frame-ink-3); }
+.side .r-review { color: var(--frame-blue) !important; }
+.side .row .r-side { background: var(--frame-3); border-color: var(--frame-guide); }
+.side { --mk-0550AE: #6CB6FF; --mk-0B7A82: #4FD3DC; --mk-0E6BA8: #79B8FF; --mk-1A7F37: #5FDB6E; --mk-7CC48F: #357F4D; --mk-8250DF: #C9A2FF; --mk-B6E0E3: #24525A; --mk-C6E9D0: #2A5640; --mk-E2D6F8: #4A3D72; }
+.side .ind { --red: var(--frame-red); --ink-3: var(--frame-ink-3); --link: var(--frame-blue); --dot-amber: var(--frame-amber); --amber: var(--frame-amber); --green: var(--frame-green); --line-2: var(--frame-line); }
+.side .row.drop-before::after, .side .row.drop-after::before, .side .group.drop-slot::after { background: var(--frame); }
+.side .row.drop-before::before, .side .row.drop-after::after, .side .group.drop-slot::before { background: var(--frame-blue); }
+.side .row.drop-before::after, .side .row.drop-after::before, .side .group.drop-slot::after { border-color: var(--frame-blue); }
+.side .row.drop-merge, .side .g-gap.drop-gap { background: var(--frame-drop); box-shadow: inset 0 0 0 2px var(--frame-blue); }
+.side .merge-hint { background: var(--frame-drop); color: var(--frame-blue); border-color: var(--frame-blue); }
+.side .g-gap.drop-gap { color: var(--frame-blue); }
+.side .g-empty, .side .g-gap { border-color: var(--frame-guide); color: var(--frame-ink-3); }
+
+/* the open session: a tab of the card's own white that runs into the conversation card beside it */
+.side .row[aria-current="true"] { background: var(--panel); border-color: var(--panel); }
+.cap.ct { background: radial-gradient(circle at 0 0, transparent 8.5px, var(--panel) 9px); }
+.cap.cb { background: radial-gradient(circle at 0 100%, transparent 8.5px, var(--panel) 9px); }
+.side .row[aria-current="true"] .r-side { background: var(--panel); border-color: #8C959F; }
+
+/* ---------- the cards: the conversation and the background panel float on the frame ---------- */
+.conv { padding: 10px 10px 10px 0; gap: 10px; }
+.panel { border-color: transparent; border-radius: 10px; box-shadow: var(--card-depth); }
+@media (max-width: 684px) { .conv, .app > .open-list, .app > .preview { padding-left: 10px; } }
+
+/* a heading in the background panel: bold, then a thin rule to its count */
+.rail h3 { align-items: center; }
+.rail h3::after { content: ""; flex: 1; height: 1px; background: var(--line-2); order: 1; }
+.rail h3 .cnt { order: 2; margin-left: 0; }
+
+/* ---------- pill buttons ---------- */
+.btn { border-radius: 999px; padding: 4.5px 13px; box-shadow: var(--pill-shadow); }
+.btn.quiet { box-shadow: none; }
+.btn:disabled { box-shadow: none; }
+.rv-done { padding: 3px 10px; }
+/* on the frame: a pale slate pill; Open session stays quiet beside it */
+.side-foot .btn { background: #E8EEF5; border-color: #E8EEF5; color: #1F2328; box-shadow: 0 1px 2px rgba(6, 12, 20, .35); }
+.side-foot .btn:hover { background: #FFFFFF; border-color: #FFFFFF; }
+.side-foot .btn.quiet { background: none; border-color: transparent; color: var(--frame-ink-2); box-shadow: none; }
+.side-foot .btn.quiet:hover { background: var(--frame-2); color: var(--frame-ink); }

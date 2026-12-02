@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synopia restyle: before and after</title>
+<style>
+  :root { --frame: #2E3E52; --ink: #1F2328; --ink-2: #4B535C; --line: #D3DAE3; }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: url("../../../app/web/img/grain.png") 0 0 / 128px 128px, var(--frame); color: var(--ink); font: 14px/1.5 "Atkinson Hyperlegible Next", system-ui, sans-serif; image-rendering: pixelated; }
+  main { max-width: 1680px; margin: 24px auto; padding: 28px 32px 40px; background: #fff; border-radius: 12px; image-rendering: auto;
+    box-shadow: 0 1px 2px rgba(6,12,20,.3), 0 16px 32px -18px rgba(6,12,20,.7); }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 16px; margin: 36px 0 10px; display: flex; align-items: center; gap: 12px; }
+  h2::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+  p { margin: 0 0 8px; max-width: 78ch; color: var(--ink-2); }
+  .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  figure { margin: 0; }
+  figcaption { font-weight: 700; margin: 0 0 6px; }
+  figcaption span { font-weight: 400; color: var(--ink-2); }
+  img { display: block; width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+  .crop { aspect-ratio: 300 / 480; overflow: hidden; border: 1px solid var(--line); border-radius: 6px; }
+  .crop img { width: calc(100% * 1280 / 300); border: 0; border-radius: 0; }
+  .sides { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; }
+  .sw { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0 0; }
+  .sw div { display: flex; align-items: center; gap: 8px; font-size: 13px; }
+  .sw i { width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--line); }
+  code { font-family: "JetBrains Mono", ui-monospace, Menlo, monospace; font-size: 12.5px; }
+  ul { margin: 0; padding-left: 20px; max-width: 90ch; color: var(--ink-2); }
+  @media (max-width: 900px) { .pair { grid-template-columns: 1fr; } .sides { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Synopia restyle: before and after</h1>
+  <p>Left is the prototype before the restyle, right is the restyle. Both show the same invented fixture sessions. The prototype had no dark mode then, so its dark shots add the app's <code>css/dark.css</code> of that time.</p>
+  <p>The record of the restyle the author accepted on 2026-12-02 ("I like the restyle"). It now lives in <code>prototype/app.html</code>: open it with <code>?theme=light</code> or <code>?theme=dark</code>; without it, it follows the system appearance.</p>
+
+  <h2>A running session, light</h2>
+  <div class="pair">
+    <figure><figcaption>Now</figcaption><img src="shots/running-now-light.png" alt="Current prototype, light, a session with running subagents"></figure>
+    <figure><figcaption>Restyle</figcaption><img src="shots/running-new-light.png" alt="Restyle, light, the same session"></figure>
+  </div>
+
+  <h2>A running session, dark</h2>
+  <div class="pair">
+    <figure><figcaption>Now <span>(prototype with the app's dark.css)</span></figcaption><img src="shots/running-now-dark.png" alt="Current prototype, dark"></figure>
+    <figure><figcaption>Restyle</figcaption><img src="shots/running-new-dark.png" alt="Restyle, dark"></figure>
+  </div>
+
+  <h2>The sidebar with groups</h2>
+  <div class="sides">
+    <figure><figcaption>Now, light</figcaption><div class="crop"><img src="shots/running-now-light.png" alt=""></div></figure>
+    <figure><figcaption>Restyle, light</figcaption><div class="crop"><img src="shots/running-new-light.png" alt=""></div></figure>
+    <figure><figcaption>Now, dark</figcaption><div class="crop"><img src="shots/running-now-dark.png" alt=""></div></figure>
+    <figure><figcaption>Restyle, dark</figcaption><div class="crop"><img src="shots/running-new-dark.png" alt=""></div></figure>
+  </div>
+
+  <h2>A Needs you card, light</h2>
+  <div class="pair">
+    <figure><figcaption>Now</figcaption><img src="shots/needs-now-light.png" alt="Current prototype, light, a question card"></figure>
+    <figure><figcaption>Restyle</figcaption><img src="shots/needs-new-light.png" alt="Restyle, light, the same card"></figure>
+  </div>
+
+  <h2>A Needs you card, dark</h2>
+  <div class="pair">
+    <figure><figcaption>Now <span>(prototype with the app's dark.css)</span></figcaption><img src="shots/needs-now-dark.png" alt="Current prototype, dark, a question card"></figure>
+    <figure><figcaption>Restyle</figcaption><img src="shots/needs-new-dark.png" alt="Restyle, dark, the same card"></figure>
+  </div>
+
+  <h2>What changed</h2>
+  <ul>
+    <li>The window is one slate frame with a fine static grain; the sidebar sits on it with no surface of its own.</li>
+    <li>The conversation and the background panel are cards on the frame: 10px corners, a soft shadow, no border.</li>
+    <li>The open session is a white tab that runs into the conversation card, as before it ran into the grey canvas. To join them, the card now starts at the sidebar's edge on the left.</li>
+    <li>Buttons are pills; on the frame, New session is a pale slate pill, as Pragma's cream buttons sit on ochre.</li>
+    <li>Headings in the background panel get a thin rule up to their count.</li>
+    <li>Status colours and marks keep their shapes and motion; on the slate, red, amber, green and blue are a step brighter to keep 4.5:1.</li>
+  </ul>
+  <div class="sw">
+    <div><i style="background:#2E3E52"></i>Frame, light <code>#2E3E52</code></div>
+    <div><i style="background:#37495E"></i>Hover <code>#37495E</code></div>
+    <div><i style="background:#3C4F65"></i>Mark box <code>#3C4F65</code></div>
+    <div><i style="background:#46596F"></i>Line <code>#46596F</code></div>
+    <div><i style="background:#E8EEF5"></i>Pill and text <code>#E8EEF5</code></div>
+    <div><i style="background:#161D26"></i>Frame, dark <code>#161D26</code></div>
+    <div><i style="background:#242D38"></i>Card, dark <code>#242D38</code></div>
+  </div>
+</main>
+</body>
+</html>

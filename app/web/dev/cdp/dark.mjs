@@ -130,9 +130,10 @@ check('a preview request carries the dark theme', sent && sent.theme === 'dark',
 /* lines stay 1px; nothing transitions, so the switch is instant */
 check('panel and diff lines stay 1px', await ev(`[...document.querySelectorAll('.panel, .diff, .main-row')].every(e => getComputedStyle(e).borderTopWidth === '1px')`));
 check('no transition on the page', await ev(`[...document.querySelectorAll('body, body *')].every(e => { const s = getComputedStyle(e); return s.transitionDuration.split(',').every(d => parseFloat(d) === 0); })`));
-// the switch back is instant: the canvas is light in the same frame
+// the frame is the darkest surface, under the grain; the switch back is instant: the slate frame in the same frame
+check('dark: the frame (#161D26, with the grain) is darker than the cards (#242D38)', await ev(`(s => s.backgroundColor === 'rgb(22, 29, 38)' && s.backgroundImage.includes('grain.png') && getComputedStyle(document.querySelector('.panel')).backgroundColor === 'rgb(36, 45, 56)')(getComputedStyle(document.body))`));
 await ev(`document.getElementById('theme').click()`); // dark now: the switch picks light
-check('the switch is instant: light at once', await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(237, 239, 242)'`));
+check('the switch is instant: light at once (the slate frame #2E3E52)', await ev(`getComputedStyle(document.body).backgroundColor === 'rgb(46, 62, 82)'`));
 // the same states in light, for the side-by-side review
 for (const sid of sids) { await ev(`document.querySelector('#groups .row[data-id="${sid}"]').click()`); await sleep(500); await shot(sid.slice(0, 8)); }
 await ev(`document.getElementById('open').click()`); await sleep(300); await shot('open-list');

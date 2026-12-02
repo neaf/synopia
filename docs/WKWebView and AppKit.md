@@ -4,7 +4,7 @@ How the Swift shell hosts the page, and what WebKit and AppKit do that the page 
 
 ## Title bar
 
-- The window uses `.fullSizeContentView` with a transparent, hidden title (the title stays for Mission Control and the Window menu). The traffic lights sit over the dark sidebar.
+- The window uses `.fullSizeContentView` with a transparent, hidden title (the title stays for Mission Control and the Window menu). The traffic lights sit over the sidebar. The shell sets no title-bar colour: the strip shows the page's slate frame and grain through it (restyle, 2026-12-02).
 - On macOS 26 the title bar is 32 pt (frame height minus `contentLayoutRect.height`), with or without `.fullSizeContentView`. The traffic lights sit 9 to 23 pt down and 9 to 69 pt across.
 - The shell measures the height at launch and passes it to the page as `--titlebar`; until then it uses 28 pt. In Chrome `--titlebar` is 0.
 - A page overlay that covers the window (fixed, top 0) must start at `top: var(--titlebar)`, or its top part sits under the drag strip and can't be clicked.
