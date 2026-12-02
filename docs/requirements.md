@@ -464,8 +464,9 @@ Verified in the spike and in live scripted runs. Details, sources and quirks: [C
 
 ## 13. Icon and favicon
 
-- Option B, "Paper": a light paper tile with the agent mark (pale green orbit, dark green arc on top, solid core).
-  - Files: `app/web/icon/icon.svg`, `icon-small.svg` (16 to 64px, with more contrast) and `favicon.svg`. `app/web/icon` is the only icon folder; the build and `prototype/app.html` read it.
+- "Eye" (decided 2026-12-02, the user, from `prototype/storyboards/icon-storyboard.html`; until then "Paper", a light paper tile with the agent mark): one white card on the restyle's slate tile (`#2E3E52`, with a fine grain), the slate showing around it as its border, as the app's white card sits on the slate frame. On the card is the agent mark, still, with the geometry of the working mark in `app/web/js/marks.js` (pale green orbit, dark green arc on top, solid core), 60% of the card's width. The tile follows the macOS grid: an 824 px rounded body on a 1024 px canvas. No red: the Dock badge (R2.6) is the red count of what needs you.
+  - Files: `app/web/icon/icon.svg` is the one source. `app/web/dev/icon.mjs` renders every `icon-<size>.png` from it with chrome-headless-shell, leaving the grain out below 128 px, plus `favicon-16.png` and `favicon-32.png` cropped to the tile. `favicon.svg` is the same tile cropped, without the grain. `app/web/icon` is the only icon folder; the build and `prototype/app.html` read it.
+  - Lost to it in the storyboard: "Board" (four session cards; the user preferred one bold mark), "Sidebar" (too close to Pragma's layout, rows blur at 16 px), "Stack" (reads as files), and the mark at 40% or 50% of the card (at 16 px the ring closes into a green blob). The storyboard is design history; this section wins where they differ.
   - Icons are still, since motion means running.
 - The `.icns` file is built locally from the icon, with the tools that ship with macOS.
 

@@ -78,7 +78,7 @@ Test states for the "needs you" card: add `?demo=ask`, `ask6`, `multi`, `permiss
 | [docs/Page checks.md](docs/Page%20checks.md) | The headless page checks, the `__synopia` test API, fixtures |
 | `prototype/app.html` | The UI reference |
 | `prototype/*-storyboard.html`, `prototype/storyboards/` | Design storyboards (design history; `docs/requirements.md` wins) |
-| `app/web/icon/` | App icon and favicon ("Paper"); the build and the prototype read it |
+| `app/web/icon/` | App icon and favicon ("Eye"), rendered from `icon.svg` by `node app/web/dev/icon.mjs`; the build and the prototype read it |
 | [AGENTS.md](AGENTS.md) | Rules for working on the code |
 | `.ai-notes/` | Handover notes between sessions |
 

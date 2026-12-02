@@ -1,0 +1,176 @@
+<!-- Design history, not the spec: where this storyboard differs from docs/requirements.md (section 13), the requirements win once decided. -->
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synopia: a slate app icon, storyboard</title>
+<link rel="icon" type="image/png" sizes="32x32" href="icon/b-board/favicon-32.png">
+<style>
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 400; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 500; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Medium.woff2") format("woff2"); }
+@font-face { font-family: "Atkinson Hyperlegible Next"; font-weight: 700; font-display: block; src: url("../../app/web/fonts/atkinson-hyperlegible-next/AtkinsonHyperlegibleNext-Bold.woff2") format("woff2"); }
+/* the restyle's tokens (prototype/restyle/app.html): slate frame, white panels */
+:root {
+  --frame: #2E3E52; --frame-ink: #E8EEF5; --frame-ink-2: #B4C1D0;
+  --canvas: #EDEFF2; --panel: #FFFFFF; --sub: #F5F7FA; --line: #D3DAE3; --line-2: #E5E9EF;
+  --ink: #1F2328; --ink-2: #4B535C; --ink-3: #6E7781; --green: #1A7F37; --link: #0550AE;
+  --sans: "Atkinson Hyperlegible Next", system-ui, sans-serif;
+}
+:root[data-theme="dark"] {
+  --frame: #161D26; --canvas: #1B232D; --panel: #242D38; --sub: #29333F; --line: #4A5666; --line-2: #36414E;
+  --ink: #E6EDF3; --ink-2: #C5CED8; --ink-3: #A3AEBA; --green: #56D364; --link: #6CB6FF;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--canvas); color: var(--ink); font: 400 14px/1.5 var(--sans); }
+header.top { background: var(--frame); color: var(--frame-ink); padding: 28px 0 24px; }
+.wrap { max-width: 1180px; margin: 0 auto; padding: 0 32px; }
+h1 { font-size: 24px; line-height: 1.2; margin: 0 0 6px; font-weight: 700; }
+header.top p { margin: 0; color: var(--frame-ink-2); max-width: 75ch; }
+.theme { float: right; background: transparent; color: var(--frame-ink); border: 1px solid #63778E; border-radius: 999px; padding: 4px 12px; font: 500 12px var(--sans); cursor: pointer; }
+main { padding: 28px 0 56px; }
+h2 { font-size: 18px; margin: 36px 0 6px; font-weight: 700; }
+h3 { font-size: 15px; margin: 0 0 2px; font-weight: 700; display: flex; align-items: baseline; gap: 8px; }
+p { margin: 0 0 8px; max-width: 75ch; }
+ul, ol { margin: 0 0 8px; padding-left: 20px; max-width: 80ch; } li { margin: 2px 0; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 20px 22px; }
+.muted { color: var(--ink-3); }
+.pill { font: 500 11.5px/18px var(--sans); color: #fff; background: #1F883D; border-radius: 999px; padding: 0 9px; }
+.opt { margin-top: 18px; }
+.opt.rec { border: 2px solid var(--green); padding: 19px 21px; }
+.opt .why { color: var(--ink-2); margin-bottom: 14px; }
+
+/* the desks: a light and a dark desktop with a Dock strip */
+.desks { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.desk { border-radius: 8px; padding: 18px 18px 14px; }
+.desk.light { background: linear-gradient(160deg, #DDE4EC, #C6D0DB); color: #1F2328; }
+.desk.dark { background: linear-gradient(160deg, #2A2F37, #121519); color: #E6EDF3; }
+.desk .big { display: flex; gap: 16px; align-items: end; margin-bottom: 14px; }
+.desk img { display: block; }
+.desk figure { margin: 0; text-align: center; font-size: 11.5px; }
+.desk figcaption { margin-top: 4px; opacity: .75; font-variant-numeric: tabular-nums; }
+.dock { display: inline-flex; gap: 8px; align-items: end; padding: 6px 10px; border-radius: 18px; }
+.light .dock { background: rgba(255,255,255,.45); border: 1px solid rgba(255,255,255,.65); }
+.dark .dock { background: rgba(70,74,82,.5); border: 1px solid rgba(255,255,255,.14); }
+.row { display: flex; gap: 18px; align-items: end; flex-wrap: wrap; }
+.pair { display: flex; gap: 10px; align-items: end; padding: 8px 10px; border-radius: 8px; border: 1px dashed currentColor; border-color: rgba(127,127,127,.45); }
+.zoom { image-rendering: pixelated; }
+.label { font-size: 11.5px; opacity: .75; margin: 0 0 6px; }
+.gray img { filter: grayscale(1); }
+
+/* tab strip for the favicon */
+.tabs { display: flex; gap: 2px; margin-top: 12px; }
+.tab { display: flex; align-items: center; gap: 7px; font-size: 12px; padding: 6px 12px; border-radius: 8px 8px 0 0; }
+.light .tab { background: #F2F4F7; } .light .tab.off { background: #D5DCE4; }
+.dark .tab { background: #30363F; } .dark .tab.off { background: #1E232A; }
+.tab img { width: 16px; height: 16px; }
+
+table { border-collapse: collapse; font-size: 13px; }
+td, th { text-align: left; padding: 5px 14px 5px 0; border-bottom: 1px solid var(--line-2); vertical-align: top; }
+th { font-weight: 700; }
+footer { color: var(--ink-3); font-size: 12px; border-top: 1px solid var(--line); padding-top: 12px; margin-top: 40px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <button class="theme" id="theme" type="button">Dark page</button>
+  <p><strong>Decided on 2 December 2026: D at 60%. Where this page and the requirements doc differ, the requirements doc wins.</strong></p>
+  <h1>Which app icon matches the slate look?</h1>
+  <p>Four icons drawn in Pragma's style (a grained, coloured tile, a white sheet, heavy flat marks) on Synopia's slate frame, shown at Dock and favicon sizes beside Pragma's icon. Every icon here is original artwork; no app data appears.</p>
+</div></header>
+
+<main class="wrap">
+<h2>First: D, one eye on a white card, in three sizes</h2>
+<p>The simpler option you asked for. One white card fills the tile and the slate frame shows around it as its border, as the app's white card sits on the slate frame. On the card is the agent mark, the one the sidebar and the Main conversation card show while Claude works. It uses the app's own geometry from <code>app/web/js/marks.js</code>, scaled up: pale orbit, dark green arc, solid core. It is drawn still, the arc held where the current icon holds it, since icons don't move. It comes in three sizes, 60%, 50% and 40% of the card's width; the one marked Recommended is the best size for D and doesn't replace B as the overall recommendation. Option B and Pragma's icon sit beside it for comparison.</p>
+<div id="first"></div>
+
+<h2>Summary</h2>
+<div class="card">
+  <p><strong>Recommended: B, "Board".</strong> It is the only option that says "several sessions in one view" at 16 px: four white cards on slate still read as a grid when each card is 5 pixels wide.</p>
+  <ul>
+    <li>Each option uses the slate tile <code>#2E3E52</code> with a fine grain, a dark 10 px edge and the macOS grid: an 824 px rounded body (radius 185) centred on the 1024 px canvas, as Pragma's does.</li>
+    <li>The marks are the app's own status marks, all still: the agent mark (pale orbit, dark green arc, core), the square for your turn, the plain ring for idle.</li>
+    <li>No red in any option. The Dock badge (R2.6) is the red count of what needs you; a red mark in the icon would look like a badge that never clears.</li>
+    <li>The favicon is the same SVG cropped to the tile, so a browser tab gets all 16 pixels instead of a 13 px body with a margin.</li>
+  </ul>
+  <p><strong>Requirement change, section 13, "Icon and favicon"</strong> (replaces "Option B, Paper"): the slate icon of the chosen option; one file, <code>app/web/icon/icon.svg</code>, rendered to every PNG by <code>app/web/dev/icon.mjs</code>, which also writes <code>favicon-16.png</code> and <code>favicon-32.png</code>. <code>icon-small.svg</code> goes; <code>favicon.svg</code> becomes the tile crop of <code>icon.svg</code>.</p>
+  <p class="muted">The open questions are at the end of the page.</p>
+</div>
+
+<h2>The options</h2>
+<p>Each option: the 1024 px PNG shown at 176 points, then in the Dock strip the 128, 32 and 16 px PNGs at their own size and the 16 px PNG enlarged four times so you can see its pixels. Below: Pragma's icon in the dashed box at the same sizes, the option in greyscale, and the favicon in a browser tab.</p>
+<div id="options"></div>
+
+<h2>Rejected</h2>
+<ul>
+  <li>A red "needs you" mark in the icon: it competes with the Dock badge, and the icon would claim something is waiting when nothing is.</li>
+  <li>A turning arc: icons are still, since motion means running (section 13).</li>
+  <li>An "S" or any letterform: the brief is no text, and Pragma uses none.</li>
+  <li>Keeping "Paper" and only adding grain: a white tile doesn't carry the slate frame, and it vanishes on a light Dock.</li>
+</ul>
+
+<h2>Open questions</h2>
+<ol>
+  <li><strong>Which option?</strong> Recommended: B, "Board", for the reason in the summary. Take D if a single bold mark matters more than showing several sessions: it is the simplest at 16 px.</li>
+  <li><strong>For D, where does the still arc sit?</strong> Recommended: over the top, from the left side to just past the right, as in the current icon, so the mark reads as an eye under a lid.</li>
+  <li><strong>On the dark Dock the slate tile is close to the background. Add a light 1px rim?</strong> Recommended: no. The white cards carry the shape on dark, as the white sheet does for Pragma, and a rim is a second edge Pragma doesn't have.</li>
+  <li><strong>Keep a separate small master (<code>icon-small.svg</code>) for 16 to 64 px?</strong> Recommended: no. One SVG with the grain dropped below 128 px, as Pragma does; the 16 px renders above stay legible without one.</li>
+  <li><strong>The favicon: the cropped tile, or the full icon with the grid margin?</strong> Recommended: the cropped tile, so the tab icon is the same size as other sites' icons.</li>
+</ol>
+
+<footer>Synopia, app icon storyboard, 2 December 2026. The icons are original artwork. Pragma's icon is shown for style only, read from a sibling checkout at <code>../pragma</code>; where it is missing its box is empty. Sources: <code>prototype/storyboards/icon/*.svg</code>, rendered by <code>node app/web/dev/icon.mjs --svg &lt;file&gt; --out &lt;dir&gt;</code>.</footer>
+</main>
+
+<script>
+const OPTIONS = [
+  { id: 'a-sidebar', name: 'A, "Sidebar"', line: 'One white sheet with three sessions as rows, each a status mark and a title bar: the sidebar in one picture.', loses: 'Loses: closest to Pragma\'s layout, so the two apps look alike in the Dock, and at 16 px the three rows blur into stripes.' },
+  { id: 'b-board', name: 'B, "Board"', rec: true, line: 'Four white session cards side by side on slate, each with its status mark: many sessions, one view.', why: 'Recommended: the grid still reads at 16 px, and no other Dock icon is a slate board of four cards.' },
+  { id: 'c-stack', name: 'C, "Stack"', line: 'Three sheets stacked, the front one with the agent mark at full size: several sessions, the app\'s own mark.', loses: 'Loses: the stack reads as files or cards rather than sessions at a glance, and at 16 px the sheets behind are 1 pixel tall.' },
+];
+const PRAGMA = '../../../pragma/app/web/icon/';
+const img = (src, size, alt, cls = '') => `<img src="${src}" width="${size}" height="${size}" alt="${alt}" class="${cls}">`;
+const fig = (inner, cap) => `<figure>${inner}<figcaption>${cap}</figcaption></figure>`;
+function desk(o, tone) {
+  const p = `icon/${o.id}/`;
+  return `<div class="desk ${tone}">
+    <div class="big">
+      ${fig(img(p + 'icon-1024.png', 176, o.name + ' at 1024 px'), '1024 px')}
+      <div>
+        <p class="label">Dock</p>
+        <div class="dock">${fig(img(p + 'icon-128.png', 128, '128 px'), '128')}${fig(img(p + 'icon-32.png', 32, '32 px'), '32')}${fig(img(p + 'icon-16.png', 16, '16 px'), '16')}${fig(img(p + 'icon-16.png', 64, '16 px enlarged', 'zoom'), '16, ×4')}</div>
+      </div>
+    </div>
+    <div class="row">
+      ${o.compare ? `<div class="pair" title="Option B">${fig(img(`icon/${o.compare}/icon-128.png`, 64, 'Option B'), 'Option B')}${fig(img(`icon/${o.compare}/icon-32.png`, 32, ''), '32')}${fig(img(`icon/${o.compare}/icon-16.png`, 16, ''), '16')}${fig(img(`icon/${o.compare}/icon-16.png`, 64, '', 'zoom'), '16, ×4')}</div>` : ''}
+      <div class="pair" title="Pragma, for style">${fig(img(PRAGMA + 'icon-128.png', 64, 'Pragma'), 'Pragma')}${fig(img(PRAGMA + 'icon-32.png', 32, ''), '32')}${fig(img(PRAGMA + 'icon-16.png', 16, ''), '16')}${fig(img(PRAGMA + 'icon-16.png', 64, '', 'zoom'), '16, ×4')}</div>
+      <div class="pair gray">${fig(img(p + 'icon-128.png', 64, 'greyscale'), 'Greyscale')}${fig(img(p + 'icon-32.png', 32, ''), '32')}${fig(img(p + 'icon-16.png', 16, ''), '16')}</div>
+    </div>
+    <div class="tabs"><div class="tab">${img(p + 'favicon-16.png', 16, '')}Synopia</div><div class="tab off"><span style="width:16px;height:16px;border-radius:3px;background:#8C959F;display:inline-block"></span>Another site</div></div>
+  </div>`;
+}
+const DS = [
+  { id: 'd-60', name: 'D at 60%', rec: true, compare: 'b-board', line: 'The mark is 60% of the card\'s width, with a clear white margin all round.', why: 'Recommended: the smallest size where the ring still reads at 16 px, as an arc over a core.' },
+  { id: 'd-50', name: 'D at 50%', compare: 'b-board', line: 'The mark is half the card\'s width.', why: 'Loses: at 16 px the ring closes up into a green blob.' },
+  { id: 'd-40', name: 'D at 40%', compare: 'b-board', line: 'The mark is 40% of the card\'s width, mostly white card.', why: 'Loses: at 16 px it is a faint green speck, and at 32 px the orbit is barely there.' },
+];
+document.getElementById('first').innerHTML = DS.map((o) => `
+  <section class="card opt${o.rec ? ' rec' : ''}">
+    <h3>${o.name}${o.rec ? ' <span class="pill">Recommended</span>' : ''}</h3>
+    <p class="why">${o.line}<br>${o.why}</p>
+    <div class="desks">${desk(o, 'light')}${desk(o, 'dark')}</div>
+  </section>`).join('');
+document.getElementById('options').innerHTML = OPTIONS.map((o) => `
+  <section class="card opt${o.rec ? ' rec' : ''}">
+    <h3>${o.name}${o.rec ? ' <span class="pill">Recommended</span>' : ''}</h3>
+    <p class="why">${o.line}<br>${o.rec ? o.why : o.loses}</p>
+    <div class="desks">${desk(o, 'light')}${desk(o, 'dark')}</div>
+  </section>`).join('');
+
+const root = document.documentElement, btn = document.getElementById('theme');
+const q = new URLSearchParams(location.search).get('theme');
+const set = (t) => { root.dataset.theme = t; btn.textContent = t === 'dark' ? 'Light page' : 'Dark page'; };
+set(q || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+btn.onclick = () => set(root.dataset.theme === 'dark' ? 'light' : 'dark');
+</script>
+</body>
+</html>

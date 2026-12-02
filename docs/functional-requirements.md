@@ -24,7 +24,7 @@ Q numbers (Q1 to Q11) in this file, in [architecture.md](architecture.md) and in
 - FR-PLAT-15: Transport: backend on 127.0.0.1, random port, token, exact Host and Origin, CSP header, one WebSocket `/ws` with `auth` first within 10 s, 32 MB frame cap, per-page backpressure, HTTP `/api/ping|badge|quit-check|image|stop|restart`; the shell's badge poll carries `pressure`, `thermal` and `front` (2026-11-30, FR-RES-02). Every frame is checked against `app/web/js/protocol.js`; every action is acked.
 - FR-PLAT-16: The page also runs in a browser for debugging (`app/dev.sh`, `--no-parent`: no idle exit, update or restart); it prints the port it listens on.
 - FR-PLAT-17: Login environment merged once at daemon start (allow-list in `login-env.ts`: PATH, MANPATH, ASDF_DIR, ASDF_DATA_DIR, HOMEBREW_PREFIX, HOMEBREW_CELLAR, HOMEBREW_REPOSITORY, LANG, LC_*, SSH_AUTH_SOCK and a few more), fallback PATH on failure. R2.3
-- FR-PLAT-18: Icon "Paper" and favicon, still; `.icns` built locally with sips and iconutil; the build checks the new bundle before it replaces the old one. R2.5, R13
+- FR-PLAT-18: Icon "Eye" (2026-12-02; was "Paper") and favicon, still, all PNGs rendered from one SVG by `app/web/dev/icon.mjs`; `.icns` built locally with sips and iconutil; the build checks the new bundle before it replaces the old one. R2.5, R13
 - FR-PLAT-19: Logs: `daemon.log` copy-truncated at 5 MB; `backend.log` event lines with quoted, 128-char-capped values; SIGUSR2 logs memory.
 
 ## Sessions (SES)

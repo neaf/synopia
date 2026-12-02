@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <title>Synopia</title>
+  <!-- Option D, "Eye": one white card on the slate tile, the frame showing around it as its border, as the app's
+       white card sits on the slate frame. On it the agent mark, still: the app's 12-unit geometry from
+       app/web/js/marks.js (WORK: pale orbit, 40% arc, core), scaled 35.79 times so the mark is 60% of the card's width, the arc held where the Paper icon held it. The macOS grid: an 824 px body centred
+       on the 1024 px canvas. The element with id="grain" is the tile grain; app/web/dev/icon.mjs leaves it out below 128 px. -->
+  <defs>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="140%">
+      <feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity=".32"/>
+    </filter>
+    <!-- faint white specks and darker slate specks, clipped to the tile -->
+    <filter id="speckle" x="100" y="100" width="824" height="824" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">
+      <feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="2" seed="7" result="n"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  1.6 0 0 0 -.86" result="light"/>
+      <feColorMatrix in="n" type="matrix" values="0 0 0 0 .055  0 0 0 0 .078  0 0 0 0 .11  0 -.9 0 0 .42" result="dark"/>
+      <feMerge><feMergeNode in="dark"/><feMergeNode in="light"/></feMerge>
+      <feComposite in2="SourceGraphic" operator="in"/>
+    </filter>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="185" fill="#2E3E52" filter="url(#shadow)"/>
+  <rect id="grain" x="100" y="100" width="824" height="824" rx="185" fill="#FFF" filter="url(#speckle)"/>
+  <rect x="104" y="104" width="816" height="816" rx="181" fill="none" stroke="#0E141C" stroke-opacity=".55" stroke-width="10"/>
+  <rect x="172" y="172" width="680" height="680" rx="116" fill="#FFFFFF"/>
+  <g transform="translate(297.26 297.26) scale(35.79)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="6" cy="6" r="4.8" stroke="#C6E9D0" stroke-width="1.8"/>
+    <circle cx="6" cy="6" r="1.8" fill="#1A7F37"/>
+    <circle cx="6" cy="6" r="4.8" stroke="#1A7F37" stroke-width="1.8" pathLength="4" stroke-dasharray="1.6 2.4" transform="rotate(-150 6 6)"/>
+  </g>
+</svg>
