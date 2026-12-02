@@ -104,6 +104,10 @@ WKWebView shows no `alert()` or `confirm()` itself: without a `WKUIDelegate` `ru
 - Scripts: two. `js/theme.js`, a classic script in `<head>`, sets the theme before the first paint; then one module entry, `<script type="module" src="js/main.js">`, which imports the rest. A module needs only `script-src 'self'` and the `text/javascript` type `server.ts` sends for `.js`. Module scripts are deferred: `main.js` runs once the body is parsed, so the modules find `#conv`, `#groups` and the footer buttons when they load.
 - Code: `server.ts` `contentSecurityPolicy` (58-73), `app.css` `@font-face` (2-11), `csp.mjs`.
 
+## Web Inspector
+
+Safari's Develop menu lists a web view only when its app sets `WKWebView.isInspectable = true` (macOS 13.3+); without it Safari says there are no inspectable applications. The shell sets it, so Develop → <this Mac> → Synopia opens the Web Inspector on the running page (2026-12-02, to measure the page's memory in WebKit). Code: `WebView.swift` init.
+
 ## WebKit features used
 
 The page uses CSS `subgrid`, the CSS Custom Highlight API (`CSS.highlights`, feature-detected: without it find marks are absent), `inert` and a writable `CSSAnimation.startTime`. The minimum WebKit (and so macOS) version that has all of them is `unverified`. Code: `app.css` `.o` (subgrid), `preview.js` `pvHL`, `tween.js` `lineTweens` (inert), `marks.js` `syncMarks`.

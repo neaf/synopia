@@ -10,6 +10,8 @@ final class PageView: NSObject, WKNavigationDelegate, WKUIDelegate {
 
   override init() {
     web = WKWebView(frame: .zero, configuration: WKWebViewConfiguration())
+    // Listed in Safari's Develop menu, so the page's memory and timelines can be inspected (macOS 13.3+).
+    web.isInspectable = true
     super.init()
     web.navigationDelegate = self
     web.uiDelegate = self
