@@ -124,7 +124,8 @@ export function renderSide() {
       if (g && keep && name && name !== g.name) act({ t: "renameGroup", group: g.id, name });
       renderSide();
     };
-    inp.onkeydown = e => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); };
+    // Enter and Esc are taken: one left to WKWebView reaches AppKit, which beeps (docs/WKWebView and AppKit.md)
+    inp.onkeydown = e => { if (e.key === "Enter" || e.key === "Escape") { e.preventDefault(); e.stopPropagation(); done(e.key === "Enter"); } };
     inp.onblur = () => done(true);
   }
 }
