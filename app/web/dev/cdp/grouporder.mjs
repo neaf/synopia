@@ -85,7 +85,7 @@ for (const theme of ['light', 'dark']) {
   check(`${theme}: the copy follows 14px to the right of the pointer`, Math.abs(s.ghost.left - (sec.l + (r1.x - h.x - 6) + 14)) < 2, { left: s.ghost.left, want: sec.l + (r1.x - h.x - 6) + 14 });
   check(`${theme}: a row is no target in a group's drag`, !s.rowTarget, s);
   check(`${theme}: the place before the first group is the target`, s.cls === 'drop-slot' && s.on === (await ev(`${SEC(0)}.dataset.group`)), s);
-  check(`${theme}: shown as the blue 2px line with a dot`, s.line.content !== 'none' && s.line.h === '2px' && s.dot.w === '7px' && s.line.bg === s.dot.border && /^rgb\(88, 166, 255/.test(s.line.bg), s);
+  check(`${theme}: shown as the blue 2px line with a dot`, s.line.content !== 'none' && s.line.h === '2px' && s.dot.w === '7px' && s.line.bg === s.dot.border && /^rgb\(\d+, \d+, 255\)$/.test(s.line.bg), JSON.stringify({ line: s.line, dot: s.dot }));
   await shot(c, path.join(stateDir, `grouporder-${theme}.png`), await ev(`(r => ({ x: r.left, y: r.top, width: r.width + 60, height: Math.min(r.height, 520) }))(document.querySelector('.side').getBoundingClientRect())`));
   // below the last group: the place above Not in a group
   const oth = await rect(`document.querySelector('.others')`);

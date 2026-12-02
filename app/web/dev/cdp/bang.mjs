@@ -382,7 +382,8 @@ check('the mid-turn ! stays in place, once, nothing left at the end', o.before &
   await ev(`document.getElementById('theme').click()`); await sleep(300);
   const flip = await tb();
   await ev(`document.getElementById('theme').click()`); await sleep(300);
-  const ANS = { dark: ['rgb(255, 123, 114)', 'rgb(46, 53, 62)'], light: ['rgb(207, 34, 46)', 'rgb(246, 248, 250)'] };
+  // the terminal's red and its panel, per theme (the restyle's card colours, 2026-12-02)
+  const ANS = { dark: ['rgb(255, 123, 114)', 'rgb(41, 51, 63)'], light: ['rgb(207, 34, 46)', 'rgb(245, 247, 250)'] };
   check('the theme switch recolours the terminal: dark mode\'s red and panel', JSON.stringify(flip.slice(0, 2)) === JSON.stringify(ANS[flip[2]]) && flip[2] !== was, JSON.stringify(flip));
   check('and back', JSON.stringify((await tb()).slice(0, 2)) === JSON.stringify(ANS[was]), JSON.stringify(await tb()));
   await shot('bang-terminal.png');
