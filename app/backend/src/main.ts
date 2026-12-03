@@ -16,7 +16,7 @@ import { Publisher } from './publisher.ts';
 import { Sessions } from './sessions.ts';
 import { CliTerminals, realEnd } from './cli-terminals.ts';
 import { realSdk, mcpProbe, awsAuthRefreshOf, bundledCli } from './sdk.ts';
-import { Creds, gitRoot, guessCommand } from './creds.ts';
+import { Creds, guessCommand, runFolder } from './creds.ts';
 import { Terms } from './terms.ts';
 import { Detached, MARK as DETACHED_MARK } from './detached.ts';
 import { Leftovers } from './leftovers.ts';
@@ -243,12 +243,14 @@ const resources = new Resources({
   onView: () => sessions.idleChanged(),
 });
 
-// The credential refresh of a session's folder when its model sign-in expires (creds.ts): the folder's saved
-// command in a pseudo-terminal, `zsh -lc` (`sh -lc` under the script, so a check reads no profile of yours).
+// The credential refresh when a model sign-in expires (creds.ts): the machine's saved command in a
+// pseudo-terminal, `zsh -lc` (`sh -lc` under the script, so a check reads no profile of yours), from the home
+// folder or its script's repo.
 const creds = new Creds({
-  start: shellPty, commands: store.state.refresh, saved: () => store.changed(),
-  prefill: (cwd, root) => guessCommand(cwd, root, scripted ? async () => '' : awsAuthRefreshOf),
-  rootOf: gitRoot, send: (msg) => publisher.broadcast(msg),
+  start: shellPty, command: () => store.state.refreshCommand,
+  setCommand: (cmd) => { store.state.refreshCommand = cmd; store.changed(); },
+  prefill: (cwd) => guessCommand(cwd, home, scripted ? async () => '' : awsAuthRefreshOf),
+  runDir: (cmd) => runFolder(cmd, home), send: (msg) => publisher.broadcast(msg),
   refreshing: (sids, on) => sessions.refreshing(sids, on), refreshed: (sids) => sessions.refreshed(sids),
   log, shell: scripted ? '/bin/sh' : undefined, againMs: scripted ? 1500 : undefined, terms,
 });

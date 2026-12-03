@@ -283,7 +283,7 @@ export function movedContext(to: string, abs: string, from: string): string {
   return `${MOVED_TAG} to="${escAttr(to)}">This session continues in ${abs}. Its folder ${from} no longer exists, so work in ${abs} from here.</synopia-moved>`;
 }
 
-// Synopia's message that resumes a turn that failed on the model's credentials, once the folder's refresh
+// Synopia's message that resumes a turn that failed on the model's credentials, once the refresh
 // command succeeded (R8.2, 2026-11-26). It goes as any message you send, so the CLI writes it as a prompt: a
 // plain `user` record whose content is this text (or a `queued_command` holding it). The transcript shows it
 // as "Resumed after the credential refresh", not as your prompt. The one place for its wording.

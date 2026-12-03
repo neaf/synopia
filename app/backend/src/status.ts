@@ -369,7 +369,7 @@ export class SessionStatus {
     return failed;
   }
 
-  // Signed out (needs you, sign-in expired, or refreshing): creds.ts runs the folder's command for it.
+  // Signed out (needs you, sign-in expired, or refreshing): creds.ts runs the machine's command for it.
   get signedOutNow(): boolean {
     return this.signedOut;
   }
