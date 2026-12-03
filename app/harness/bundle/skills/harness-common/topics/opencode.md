@@ -155,6 +155,18 @@ Code: `instructions/global.md` (the `!` prefix rule says opencode support is unv
 
 Code: `skills/handoff/SKILL.md` says where the notes are when `$ARGUMENTS` was not replaced.
 
+## Skills from Claude Code plugins
+
+| Fact | Source |
+|---|---|
+| The skills page lists the skill folders above and a `skills` array in `opencode.json` for extra paths and `https://` catalogs (each with an `index.json`). It says nothing about Claude Code plugins, and the plugin cache (`~/.claude/plugins/`) is not among the folders. | Skills doc, "Discovery" (read 2026-12-03) |
+| So opencode does not see `frontend-design` installed as a Claude Code plugin. Not checked against a running opencode: `unverified`. | Skills doc |
+| The skill's source is public: `plugins/frontend-design/skills/frontend-design/` in `anthropics/claude-plugins-official`, Apache 2.0 (`LICENSE.txt` beside `SKILL.md`). The same skill is also in `anthropics/skills` under `skills/frontend-design/`. | The GitHub folders, fetched 2026-12-03 |
+
+Answer: no documented, reliable way to install it for opencode. A link into the Claude plugin cache would follow a versioned folder that updates replace, and copying it into this repo would make a second source. `install.py` prints one `note` line naming the public folder and the destination `~/.config/opencode/skills/frontend-design/`, and copies nothing.
+
+Code: `opencode.py` `EXTERNAL_SKILLS`, `has_skill`; `install.py` `opencode_skill_notes` (FR-INST-15). Test: `tests/test_install.py`.
+
 ### Quirk: every harness skill is found twice
 
 - Symptom: each harness skill exists in `~/.claude/skills/` and in `~/.config/opencode/skills/`.

@@ -137,6 +137,26 @@ Code: `.claude-plugin/plugin.json`; `install.py` `plan_plugin` renders the `agen
 
 | Fact | Source |
 |---|---|
-| `frontend-design` is a Claude Code plugin skill under `~/.claude/plugins/cache/claude-plugins-official/frontend-design`. | Directory listing, 2026-11-25 |
-| This repo neither ships nor installs it. Skills name it "when available" and work without it. | `skills/storyboard/SKILL.md:10`, CON-CC-04 |
-| Whether opencode can load it: `unverified`. | none |
+Docs read on 2026-12-03: [Install and manage plugins](https://code.claude.com/docs/en/discover-plugins); `claude plugin --help`, `claude plugin install --help`, `claude plugin list --help`, `claude plugin enable --help`, `claude plugin marketplace --help` (CLI 2.1.330).
+
+| Fact | Source |
+|---|---|
+| `frontend-design` is a plugin in Anthropic's official marketplace, registered as `claude-plugins-official` from the GitHub source `anthropics/claude-plugins-official`. Its one skill runs as `frontend-design:frontend-design`. Its folder holds `SKILL.md` and `LICENSE.txt` (Apache 2.0). | `claude plugin marketplace list --json` (`name`, `source`, `repo`); the throwaway-home install below; [the plugin folder](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/frontend-design) |
+| `claude plugin install <name>@<marketplace>` installs from a marketplace already added. On a machine where no interactive session ran yet, the official marketplace is not added: the install fails with `not found in marketplace`, exit 1. | Discover doc, "Install from your shell"; checked in a throwaway `HOME`, 2026-12-03 |
+| `claude plugin install <name> --marketplace <source>` adds the marketplace when missing (no prompt) and reuses one already added from that source, then installs. Needs CLI 2.1.292 or later. `--scope` defaults to `user`. | Discover doc, "Add and install from your shell"; `install --help` |
+| The install is idempotent: on an installed plugin it exits 0 with `already installed`. On a user-scope plugin that was disabled it enables it again, exit 0. | Checked in a throwaway `HOME` with `--json`, 2026-12-03 (`outcome: ok` both times) |
+| `-y` accepts a marketplace-declared command; it is needed only for command-source plugins. `frontend-design` installs without it with stdin closed. | `install --help`; the throwaway-home check |
+| `claude plugin list --json` prints a JSON list of objects with `id` (`<name>@<marketplace>`), `version`, `scope`, `enabled` (bool), `installPath`, `installedAt`, `lastUpdated`, `projectEnabled`. An empty home prints `[]`. Plugins synced from claude.ai list as `<name>@synced`. | Shape observed, 2026-12-03; Discover doc, "Plugins from your claude.ai account" |
+| `enable` and `disable` without `--scope` act on the most specific scope whose settings list the plugin; run with the home as working folder, project settings are the user settings, so `disable` there reported scope `project`. `enable` on an enabled plugin exits 1 (`already_in_goal_state`). | Discover doc, "Manage plugins from your shell"; the throwaway-home check |
+| Installed plugins load at the next start of Claude Code or after `/reload-plugins`. | Discover doc |
+
+Code: `claude_code.py` `PLUGINS`, `run`, `plugin_state`, `install_plugin`; `install.py` `plan_claude_plugins` (FR-INST-15). Test: `skills/harness-common/tests/test_adapters.py` `ClaudePluginTest` pins the list shape and the install command; `tests/test_install.py` mocks the CLI.
+
+### Quirk: a disabled plugin and `enabled`
+
+- Symptom: `enabled` in `plugin list --json` reflects the settings of the working folder's project too.
+- Cause: the local and project scopes override the user scope (Discover doc, "Choose an install scope").
+- Workaround: `run` sets the working folder and `HOME` to the home, so the project settings are the user settings. The harness installs at user scope only, and treats any enabled `frontend-design@...` entry, also `@synced`, as present.
+- Code: `claude_code.py` `run`, `plugin_state`.
+
+Whether opencode can load a Claude Code plugin: no documented way; see [opencode](opencode.md) "Skills from Claude Code plugins".

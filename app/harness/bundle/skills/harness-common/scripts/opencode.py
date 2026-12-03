@@ -40,6 +40,19 @@ def paths(home):
     return {"base": base, "agents": base / "agents", "skills": base / "skills", "instructions": base / "AGENTS.md"}
 
 
+# Skills the global rules depend on that no documented command installs for opencode, with the public
+# folder to copy (opencode.md "Skills from Claude Code plugins").
+EXTERNAL_SKILLS = (("frontend-design", "https://github.com/anthropics/claude-plugins-official/tree/main/"
+                    "plugins/frontend-design/skills/frontend-design"),)
+
+
+def has_skill(home, name):
+    """True when a global skill folder opencode reads holds `name` (opencode.md "Skills and global instructions")."""
+    home = Path(home)
+    return any((d / name / "SKILL.md").is_file()
+               for d in (paths(home)["skills"], home / ".claude" / "skills", home / ".agents" / "skills"))
+
+
 def permissions(tools):
     """Deny rules for every mapped action the agent's `tools` do not cover, then the spawn deny.
 
