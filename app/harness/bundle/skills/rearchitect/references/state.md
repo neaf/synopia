@@ -1,6 +1,6 @@
 # .rearch/ file formats
 
-All files are Markdown, committed on the `rearch/<date>` branch. They meet the resume-file minimum in [harness-common state.md](../../harness-common/references/state.md).
+All files are Markdown, private by default and committed on the `rearch/<date>` branch only when the project commits `.rearch/` ([harness-common state.md](../../harness-common/references/state.md) "Private state"). They meet the resume-file minimum in [harness-common state.md](../../harness-common/references/state.md).
 
 ```
 .rearch/

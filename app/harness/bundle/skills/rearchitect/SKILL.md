@@ -5,7 +5,7 @@ description: Full rearchitecture of a working but patched-together project. Inve
 
 # Rearchitect
 
-Turns an exploratory codebase (reverse engineering notes, proofs of concept, workarounds, stale docs) into a clean architecture plus fact-only topic docs. One main session orchestrates the whole run and spawns subagents for the heavy work, so its own context stays small. All state lives in `.rearch/` in the target repo and is committed, so a new session in Claude Code or opencode can resume after a crash, a rate limit or a stop.
+Turns an exploratory codebase (reverse engineering notes, proofs of concept, workarounds, stale docs) into a clean architecture plus fact-only topic docs. One main session orchestrates the whole run and spawns subagents for the heavy work, so its own context stays small. All state lives in `.rearch/` in the target repo, so a new session in Claude Code or opencode can resume after a crash, a rate limit or a stop. It is private by default: when you create it, follow [state.md](../harness-common/references/state.md) "Private state". While `.rearch/` stays out of git, skip each commit below that would hold only `.rearch/` files (Stages 0 to 4); the phase commits hold the code alone.
 
 ## Start of every session
 
@@ -141,4 +141,4 @@ Keep the same block current in STATE under "Next prompt" after every stage and p
 - The existing structure places no constraint on the new architecture.
 - Facts about external systems need evidence: a code workaround, a capture, a test or a vendor doc. Unverified claims get marked `unverified` and land in Open questions.
 - Never delete a workaround until its fact is in a topic doc.
-- Commit at the end of every stage and phase, with STATE in the commit. Never push or merge without asking.
+- Commit at the end of every phase, and of every stage when the project commits `.rearch/`, with STATE in the commit when git tracks it. Never push or merge without asking.

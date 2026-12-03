@@ -35,7 +35,7 @@ Never rebuild a page that has ticks or findings without asking the user first.
 
 ## Session folder
 
-`.ai-notes/qa-<slug>/`, following the ai-notes skill (its README, its writing rules, one fact in one place):
+`.ai-notes/qa-<slug>/`, following the ai-notes skill (its README, its writing rules, one fact in one place) and, when you create `.ai-notes/`, [state.md](../harness-common/references/state.md) "Private state":
 
 - `README.md`: goal, links (test environment, feature, publishing target), files, to-do, open questions, lessons.
 - `sources.md`: each source with its path, the code's commit, the seed command, the environment build, the publishing target and its page location, and "Tool notes".

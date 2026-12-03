@@ -37,7 +37,13 @@ Confirmed by the user on <date> in <tool>.
 
 ## Private state
 
-State is committed by default. To keep it out of the repository, add its folder to `.git/info/exclude`, never to the repo's `.gitignore` or the global gitignore. The exclude file covers every worktree of the repo and is never shared (`../topics/git.md` "`.git/info/exclude` and worktrees"). A gitignore change needs the user's OK.
+State is private by default: it stays out of the repository unless the project says to commit it (the user, 2026-12-03: "yes, private by default"). State folders are the top-level folders the skills write: `.ai-notes/`, `.attack-plan/`, `.rearch/`.
+
+1. **The first write.** When a skill first creates a state folder in a repo, and neither 2 nor 3 applies, it runs `git check-ignore -q <folder>/` from the repo root. Exit 1 means nothing ignores it yet (`.gitignore`, `.git/info/exclude`, the global gitignore): add the line `<folder>/` to the file that `git rev-parse --git-path info/exclude` names. Never edit `.gitignore` or the global gitignore. The exclude file covers every worktree of the repo and is never shared (`../topics/git.md` "`.git/info/exclude` and worktrees").
+2. **Opting in.** A project commits a state folder when its `AGENTS.md` or `CLAUDE.md` at the repo root holds the phrase ``Commit `<folder>/` `` for it, for example ``Commit `.ai-notes/` ``. Then the skill adds no exclude line and commits the folder with the work it records.
+3. **Already committed.** When `git ls-files <folder>/` lists files, git tracks the folder: leave it as it is, add no exclude line and untrack nothing. Say so once in the reply, for example "`.ai-notes/` is committed in this repo, so the notes go into git."
+
+Private state reaches a colleague on another machine through `/handoff --share` (the handoff skill), never through git.
 
 ## Single-spawn skills
 

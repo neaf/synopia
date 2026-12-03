@@ -91,7 +91,7 @@ One line on stdout:
 wrote .ai-notes/billing/prs.html: 24 PRs, draft 6, CI 2, review 3, merged 13; 5 need you (12 s)
 ```
 
-It may end with `; not found: #N, ...` (numbers gh does not know) and `; added .ai-notes/ to .git/info/exclude`. With `-v`, one line per PR follows: `#N <prefix> <group> <stage> <status word> (<reason>) | <blockers>`.
+It may end with `; not found: #N, ...` (numbers gh does not know) and `; added <pattern> to .git/info/exclude` (below). With `-v`, one line per PR follows: `#N <prefix> <group> <stage> <status word> (<reason>) | <blockers>`.
 
 | Exit | Line | When |
 |---|---|---|
@@ -103,7 +103,7 @@ Time: one search call per 50 PRs, one call per 25 PRs named only by number, and 
 
 ## Keeping it private
 
-The report holds PR titles and logins, so it stays out of git. When git would track it, the script adds `.ai-notes/` to `.git/info/exclude`, which covers every checkout of the repository and is never committed ([git topic](../harness-common/topics/git.md)). A repository that ignores `.ai-notes/` already is left alone.
+The report holds PR titles and logins, so it stays out of git. When git would track it, the script follows [state.md](../harness-common/references/state.md) "Private state": it adds `.ai-notes/` to `.git/info/exclude`, which covers every checkout of the repository and is never committed ([git topic](../harness-common/topics/git.md)). When the project commits its notes (the opt-in phrase in `AGENTS.md` or `CLAUDE.md`, or `.ai-notes/` already tracked), it adds the report's own path instead, `/.ai-notes/<area>/prs.html`. A repository that ignores the report already is left alone.
 
 ## Refreshing it
 

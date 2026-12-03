@@ -53,7 +53,7 @@ This skill builds a plan that exists. It does not write one: the `attack-plan-cr
    - **Milestone** (required): its label in the attack plan (`M2`) or its tracker milestone.
    - **Additional notes** (optional): decisions, constraints or context not written in the documents, such as "the PM wants X" or "do not touch Y". Ask once whether there are any. Record them in the notes `README.md` and treat them like the author's answers.
    - **Tracker tickets:** found from the attack plan or the milestone, not asked. A ticket wins over its task block when they disagree.
-2. The notes area is `.ai-notes/<project>-<milestone>/` in kebab case (`billing-m2`). Follow the `ai-notes` skill for its files and git rules. If it exists, read its `README.md` and resume from its "State (start here)" section instead of starting over.
+2. The notes area is `.ai-notes/<project>-<milestone>/` in kebab case (`billing-m2`). Follow the `ai-notes` skill for its files and git rules: private by default ([state.md](../harness-common/references/state.md) "Private state"). If it exists, read its `README.md` and resume from its "State (start here)" section instead of starting over.
 3. Read the sources in full: the parts of the attack plan about this milestone, the milestone's task blocks, every ticket of the milestone with its relations and comments.
 4. List the open PRs of the project and the work already merged that this milestone builds on.
 5. Run the tier gate (Spawns) unless the notes README already holds a `Models for this run` table confirmed in this tool.

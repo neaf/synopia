@@ -16,7 +16,7 @@ Markdown notes per area of work. They are the shared memory between sessions and
 ## Location and git
 
 - `<repo root>/.ai-notes/`, one subdirectory per area: `.ai-notes/<area-slug>/`.
-- Committed by default. To keep them private in one repo (work repos, shared repos), follow [state.md](../harness-common/references/state.md) "Private state".
+- Private by default. When you create `.ai-notes/`, follow [state.md](../harness-common/references/state.md) "Private state": it says when to exclude the folder and when the project commits it.
 
 ## Files
 

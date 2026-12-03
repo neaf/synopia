@@ -19,6 +19,8 @@ Rules for every change:
 - The page stays plain ES modules with no build step, no import cycles, and no `window` writes outside `test-api.js`. Page checks act through `window.__synopia` and the DOM.
 - Visual rules that are easy to break: running things always move (linear, infinite, no pulse or fade on a running mark; other motion such as layout tweens is fine); one way to do each thing; a slate frame with grain, content on light cards, by default (2026-12-02, "I like the restyle"), and a dark mode (`css/dark.css`) where the frame, with the sidebar on it, stays the darkest surface; status colours keep their contrast on the frame; depth kept sharp (2026-12-02, "I like a little 3D but keep sharpness"): a blurred shadow only where the two main panels lie on the frame (the conversation card above the sidebar, its shadow across the open tab), every inner element raised by hard edges only (its 1px border, `--raise`, the `--hi` top and `--lo` bottom lines, `--bevel`), and no thick or coloured left edge on any card; 1px lines; no ALL CAPS; shape carries meaning, not only colour.
 
+Notes: Commit `.ai-notes/`. Handover notes between sessions live there and are part of the repo; an area that holds anything from the author's day job is kept out with `.git/info/exclude` instead.
+
 Privacy:
 - Never commit `prototype/transcripts.js`, `spike/logs/` or anything from `~/.claude/sessions/` or `~/.claude/projects/`: they are real work transcripts. Fixtures and examples hold invented data only. Never read `~/.claude/sessions/*.key`.
 - Don't resume, fork or message a session that a live Claude Code process has open (check `~/.claude/sessions/<pid>.json`).

@@ -15,7 +15,7 @@ The author sets the pace. When they ask to go faster, skip a review, or draft th
 
 ## Start of every session
 
-1. The work folder is `.attack-plan/<slug>/` in the target repository (`<slug>` is the project name in kebab case). It is committed by default. To keep it private, add `.attack-plan/` to `.git/info/exclude`. Read `references/state.md` for the files it holds.
+1. The work folder is `.attack-plan/<slug>/` in the target repository (`<slug>` is the project name in kebab case). It is private by default: when you create it, follow [state.md](../harness-common/references/state.md) "Private state". Read `references/state.md` for the files it holds.
 2. `STATE.md` exists: run `/usr/bin/python3 -I <skill>/scripts/gate.py verify <work folder>` and `… gate.py status <work folder>`, then resume at STATE's "Next" line. Before the first spawn, check its `Models for this run` table (Spawns, below). When a section changed after its approval or turned stale, tell the author in one line and offer to review it. Run Stage 8 first when the last session is more than a day old.
 3. No work folder: start at Stage 0.
 4. Before each stage, tell the author in 3 to 6 lines what runs: the sections, the subagents, the sources, the files written.

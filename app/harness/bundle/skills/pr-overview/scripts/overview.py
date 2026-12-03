@@ -690,27 +690,44 @@ def render(model, meta):
 
 # ---------- the run ----------
 
-def ensure_excluded(path):
-    """Adds `.ai-notes/` to the repository's info/exclude when git would track `path`. Returns True when added.
+# The opt-in phrase of harness-common references/state.md "Private state".
+OPT_IN = "Commit `{}`"
 
-    One exclude file covers every worktree (topics/git.md). Outside a repository nothing happens.
+
+def notes_committed(git, top):
+    """True when the project commits `.ai-notes/`: its AGENTS.md or CLAUDE.md opts in, or git tracks the folder."""
+    phrase = OPT_IN.format(".ai-notes/")
+    if any(phrase in (top / name).read_text(errors="replace") for name in ("AGENTS.md", "CLAUDE.md")
+           if (top / name).is_file()):
+        return True
+    _, tracked = git.call("ls-files", "--", ".ai-notes/")
+    return bool(tracked.strip())
+
+
+def ensure_excluded(path):
+    """Keeps the report out of git when git would track `path`. Returns the pattern added to info/exclude, or None.
+
+    The pattern is `.ai-notes/` (private state, references/state.md), or the report alone when the project
+    commits its notes. One exclude file covers every worktree (topics/git.md). Outside a repository nothing happens.
     """
     git = Git(cwd=str(path.parent))
     try:
         code, _ = git.call("check-ignore", "-q", str(path), ok=(0, 1))
         if code == 0:
-            return False
+            return None
         _, top = git.call("rev-parse", "--show-toplevel")
+        top = Path(top.strip()).resolve()
         _, exclude = git.call("rev-parse", "--path-format=absolute", "--git-path", "info/exclude")
+        relative = path.resolve().relative_to(top)
+        notes = ".ai-notes" in relative.parts and not notes_committed(Git(cwd=str(top)), top)
     except GitError:
-        return False
-    relative = path.resolve().relative_to(Path(top.strip()).resolve())
-    pattern = ".ai-notes/" if ".ai-notes" in relative.parts else "/" + relative.as_posix()
+        return None
+    pattern = ".ai-notes/" if notes else "/" + relative.as_posix()
     exclude = Path(exclude.strip())
     exclude.parent.mkdir(parents=True, exist_ok=True)
     text = exclude.read_text() if exclude.exists() else ""
     exclude.write_text(text + ("" if not text or text.endswith("\n") else "\n") + pattern + "\n")
-    return True
+    return pattern
 
 
 def collect(gh, repo, numbers, labels, search):
@@ -744,7 +761,7 @@ def summary(model, path, seconds, missing, excluded):
     if missing:
         line += f"; not found: {', '.join('#%d' % n for n in missing)}"
     if excluded:
-        line += "; added .ai-notes/ to .git/info/exclude"
+        line += f"; added {excluded} to .git/info/exclude"
     return line
 
 
