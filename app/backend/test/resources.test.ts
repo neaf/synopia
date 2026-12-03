@@ -55,7 +55,7 @@ test('footprint on processes this test started: each pid by --pid, a gone one le
   }
 });
 
-test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a child forked later inherits it', async () => {
+test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a child forked later inherits it', async (t) => {
   const dir = tmp(), kid = path.join(dir, 'kid');
   // a shell that forks its child only when told, after it was put in the background state (a fixed sleep
   // raced taskpolicy on a loaded machine: the child came first). `read` is a builtin: nothing forks before.
@@ -63,9 +63,17 @@ test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a ch
   const p = sh.pid as number;
   try {
     await ownPid(p);
+    // The runner may itself be in the background (Synopia puts a session not in view there, and this shell
+    // inherits it): -B first starts the shell at normal priority, whatever the runner's is (docs/macOS.md).
+    assert.equal(await bg(p, false), true, '-B on a fresh child');
     const before = pri(p);
     assert.equal(await bg(p, true), true);
     assert.equal(await bg(p, true), true, 'again: still fine');
+    if (pri(p) === before && pri(process.pid) <= before) {
+      // started by `taskpolicy -b <program>`, the runner's children stay in the background through -B
+      t.skip(`the test runner runs at background priority that -B can't lift from its child (${pri(process.pid)})`);
+      return;
+    }
     assert.ok(pri(p) < before, `lower priority in the background state (${before} to ${pri(p)})`);
     sh.stdin?.write('go\n');
     for (const end = Date.now() + 120_000; !(fs.existsSync(kid) && fs.readFileSync(kid, 'utf8').endsWith('\n'));) {
