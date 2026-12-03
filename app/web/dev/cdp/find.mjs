@@ -3,7 +3,8 @@
 //        node find.mjs <url> <state-dir> <claude-dir>
 // Checks: ⌘F opens the bar in normal and insert mode; the count; Enter, Shift+Enter, ⌘G and Shift+⌘G move;
 // a match in an earlier page the page hadn't loaded is found and shown; one inside a collapsed group opens it;
-// Esc closes the bar and keeps the place; a subagent's view searches its own transcript; no long task over 200 ms.
+// Esc closes the bar and keeps the place; a subagent's view searches its own transcript. With SYNOPIA_PERF=1 (run.sh
+// perf) also no main-thread task over 200 ms and the main thread's summed work under a budget (a Chrome trace).
 import fs from 'node:fs';
 import path from 'node:path';
 import { records, keyTable, shot, spySent } from './helpers.mjs';
@@ -61,16 +62,16 @@ const cur = () => ev(`(() => { const h = CSS.highlights.get('tf-cur'); if (!h ||
   const el = r.startContainer.parentElement; return { text: r.toString(), seen: rr.top >= lr.top && rr.bottom <= lr.bottom && rr.height > 0, top: Math.round(rr.top - lr.top),
     block: el.closest('.log-inner > [data-key]')?.dataset.key || null }; })()`);
 const marks = () => ev(`CSS.highlights.get('tf-find')?.size ?? 0`);
-// long tasks from now until stopLong, kept in the page (a check's own global, not the page's)
-const long = () => ev(`(() => { const l = window.__findLong = []; const o = new PerformanceObserver(x => l.push(...x.getEntries().map(e => Math.round(e.duration))));
-  o.observe({ type: 'longtask' }); window.__findLongStop = () => { o.disconnect(); return l; }; return true; })()`);
-const stopLong = () => ev(`window.__findLongStop()`);
+// the perf mode (SYNOPIA_PERF=1, run.sh perf, never under --page): a Chrome trace of the main thread over the main
+// conversation's finds, CPU throttling off; no task over 200 ms (a hang the user feels), the summed work under a
+// budget about twice what it measured alone at a load average of 16 (3.6 s; docs/Page checks.md, "Performance budgets")
+const PERF = process.env.SYNOPIA_PERF === '1', WORK = 8000;
 
 await cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 1, mobile: false });
 await c.load(`${url}#${SID.slice(0, 8)}`, `__synopia.current() === '${SID}' && __synopia.cur().items.length === 160`);
 await ev('document.fonts.ready.then(() => true)');
 const sent = await spySent(c);
-await long();
+const tracing = PERF ? await c.trace() : null;
 
 // ⌘F in normal mode: the bar, its field focused
 check('normal mode to start', (await ev('__synopia.mode()')) === 'normal');
@@ -135,8 +136,12 @@ await K.esc();
 check('Esc from it goes back to the message box', await until(`!__synopia.find().shown && __synopia.mode() === 'insert' && document.activeElement?.id === 'msg'`));
 await K.esc();
 
-const lt = await stopLong();
-check(`no long task over ${LONG} ms on the long transcript`, Math.max(0, ...lt) <= LONG, `long tasks ${JSON.stringify(lt)}`);
+if (tracing) {
+  const t = await tracing();
+  console.log(`main thread, find: ${t.total} ms in ${t.tasks} tasks over ${t.span} ms, the longest ${t.longest} ms`);
+  check(`no main-thread task over ${LONG} ms on the long transcript`, t.longest <= LONG, JSON.stringify(t));
+  check(`the main thread's work under ${WORK} ms on the long transcript`, t.total <= WORK, JSON.stringify(t));
+}
 
 // a subagent's view searches its own transcript
 await ev(`document.querySelector('#conv [data-agent="${AID}"], .rail [data-agent="${AID}"]').click()`);
@@ -152,6 +157,5 @@ await type('quokka');
 check('and not the main conversation: "No matches" for quokka', await countIs('No matches'));
 await K.esc();
 
-console.log(`long tasks ${JSON.stringify(lt)}`);
 c.print();
 c.close();

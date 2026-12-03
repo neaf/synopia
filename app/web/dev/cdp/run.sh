@@ -1,6 +1,8 @@
 #!/bin/bash
 # Runs a page check over CDP against the scripted SDK (app/backend/dev/scripted-sdk.ts), in a fresh state folder.
 #   app/web/dev/cdp/run.sh all     every check below, 4 at a time (SYNOPIA_CDP_JOBS): a table of check and result, the failures under it
+#   app/web/dev/cdp/run.sh perf    the performance budgets, opt-in and never in `all`: stream and find with SYNOPIA_PERF=1, one at a time,
+#                                  each bounding the main thread's longest task and summed work from a Chrome trace; run it on a quiet machine
 #   app/web/dev/cdp/run.sh dnd     drop rules (R4.5), then a backend restart and the restored layout
 #   app/web/dev/cdp/run.sh gap     the gap between groups (R4.5, 2026-12-01), light and dark: open while dragging with the tween, dashed "New group", a drop makes a group of that session alone there, its name field on the title, Esc keeps it, out of a two-session group, with shots
 #   app/web/dev/cdp/run.sh grouporder  reordering groups (R4.5, 2026-12-02), light and dark: a heading drags the whole group, only the places between groups are targets (blue line and dot, no row, no gap), the third group to first kept over a reload, a click stays a click, a double-click renames, Not in a group isn't dragged, a session's drag as before, with shots
@@ -28,13 +30,13 @@
 #   app/web/dev/cdp/run.sh viewswitch  back from a subagent the view renders once (R3.9): one view message, one reset, no other range first, on the earlier transcript
 #   app/web/dev/cdp/run.sh scroll  what you last saw stays put, with a "New since" line above what came (R3.9, R5.12d): away on another session, in a subagent and a shell view, the window hidden, a reload; the line between the last seen and the first unseen item, nothing moves, it stays until you leave; it follows the bottom while you look, with shots
 #   app/web/dev/cdp/run.sh tables  markdown tables in a reply 1000px and 640px wide (R5.10): short cells on one line, numbers right, stated alignment, 11px, rules between rows, inside the reply or scrolling in their box, prose still wraps a long token, with shots
-#   app/web/dev/cdp/run.sh copy    the copy button on a reply's code blocks (R5.10, 2026-12-01), light and dark: shown on hover at the top right, no text moved, a click copies the exact text (a stubbed clipboard), the still check for 1.5 s, Tab and Enter, none on your prompt's block, with shots
-#   app/web/dev/cdp/run.sh stream  a long reply with three tables streamed in small deltas while the view resizes, scrolls and switches: no long task over 200 ms, the page answers within 500 ms, then a reload (R5.10)
+#   app/web/dev/cdp/run.sh copy    the copy button on a reply's code blocks (R5.10, 2026-12-01), light and dark: shown on hover at the top right, no text moved, a click copies the exact text (a stubbed clipboard), the still check for 1.5 s on a fake clock, Tab and Enter, none on your prompt's block, with shots
+#   app/web/dev/cdp/run.sh stream  a long reply with three tables streamed in small deltas while the view resizes, scrolls and switches: the live line, tables while it streams, three landed, then a reload (R5.10); its main-thread budgets only under `perf`
 #   app/web/dev/cdp/run.sh sendnow  f, f sends the queued messages now (R9.8): the prompt and the marked queued bands, keep them queued, one sendNow with the draft, the bands land, insert types f, silent with nothing to send; the background route's row reads "in the background", the interrupt route's struck-through "set aside" line (2026-11-26), with shots
 #   app/web/dev/cdp/run.sh agenttools  Synopia's tools for agents (R3.15): a scripted session calls start_session, the permission card, the new session under the caller in its group or a new group, shown only when you look at the caller, Always allow, the step's link, with shots (also in /tmp/synopia-start-session/)
 #   app/web/dev/cdp/run.sh mcp     /mcp opens the MCP panel (R5.15): statuses with their marks, Sign in waits for the browser then Connected, Sign out, Reconnect, Disable and Enable, a failed sign-in's sentence, Esc, the / menu, a terminal's session; /unknowncmd works only in a terminal (R5.16), with shots (also in /tmp/synopia-mcp/shots/)
 #   app/web/dev/cdp/run.sh creds   retried requests and the credential refresh (R8.2): the retry's attempt, sentence and countdown, needs you with the sign-in expired, the guessed command, Save runs it once for the machine in a pseudo-terminal from its script's repo, shared by every waiting session, its output live, a typed line, exit 0 clears and resumes a failed turn, a later expiry in another folder runs it by itself, a failure's editable line, a relative command from the home folder, with shots
-#   app/web/dev/cdp/run.sh find    find in the transcript (R5.12e, R9.9) on a generated long transcript: ⌘F in both modes, the count, Enter and Shift+Enter, ⌘G, a match in an earlier page, one in a collapsed group, Esc keeps the place, a subagent's own transcript, no long task over 200 ms, with a shot (also in /tmp/synopia-find/)
+#   app/web/dev/cdp/run.sh find    find in the transcript (R5.12e, R9.9) on a generated long transcript: ⌘F in both modes, the count, Enter and Shift+Enter, ⌘G, a match in an earlier page, one in a collapsed group, Esc keeps the place, a subagent's own transcript, with a shot; its main-thread budgets only under `perf` (also in /tmp/synopia-find/)
 #   app/web/dev/cdp/run.sh harness the rules line and card (R3.17, R5.17, FR-HAR-05 to -07) with an invented bundle and the scripted assessment: the grey line, the card in place, one conflict at a time, Esc, /rules, a folder's AGENTS.md never compared, your CLAUDE.md compared again at a process start, the merged wording edited, the decisions in the next process's append, /rules listing every finding and a clash, a changed decision, a question card taking the dock, dark mode, with shots
 #   app/web/dev/cdp/run.sh schedule  scheduled tasks (R7.1, 2026-11-30): a still line per task in the panel's tree with its clock and its schedule in words, the sidebar's mirror, the one-shot's turn with no message of yours (the task's line in the log, Claude's reply, "Worked for"), its line gone after, none left: no panel, with shots
 #   app/web/dev/cdp/run.sh detached  detached processes (R7.1, R7.2, 2026-11-30, 2026-12-01): two real `nohup … &` jobs the scripted SDK's Bash steps leave running are cards marked "detached", named by their calls, 30 s after them, with a moving mark and sidebar sub-lines; a test run's short-lived re-parented helpers and a foreground one never show; the file one's view is a read-only terminal growing with its file, the /dev/null one's says so; x, x stops one (Past: "detached, stopped"); after a backend restart the other is found again and stopped; it kills what it started, with shots
@@ -103,7 +105,19 @@ if [ "$name" = all ]; then
   echo "logs: $logs"
   exit $failed
 fi
-case " ${SUITES[*]} " in *" $name "*) ;; *) echo "usage: run.sh all|${SUITES[*]// /|}" >&2; exit 2 ;; esac
+# the perf mode: the suites with budgets, one after another (a task's duration grows with the machine's load, so
+# never beside other suites), each with its main-thread readings; the load before it, to read them by
+if [ "$name" = perf ]; then
+  failed=0
+  echo "load $(sysctl -n vm.loadavg)"
+  for s in stream find; do
+    out="$(SYNOPIA_PERF=1 "$here/run.sh" "$s" 2>&1)" || failed=1
+    printf '%s: %s\n' "$s" "$(grep -E '^[0-9]+/[0-9]+ pass$' <<<"$out" | tail -1)"
+    grep -E '^(main thread|FAIL)' <<<"$out" | sed 's/^/  /'
+  done
+  exit $failed
+fi
+case " ${SUITES[*]} " in *" $name "*) ;; *) echo "usage: run.sh all|perf|${SUITES[*]// /|}" >&2; exit 2 ;; esac
 
 fix="$(cd "$here/../../../backend/test/fixtures/claude" && pwd)"
 [ "$name" = states ] && fix="$fix-states"

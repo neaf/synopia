@@ -68,7 +68,9 @@ test('a corrupt state file is kept aside, not overwritten', () => {
   assert.ok(readdirSync(dir).some((f) => f.startsWith('state.json.bad-')));
 });
 
-test('writes atomically, debounced, and reloads', async () => {
+// on a fake clock (setTimeout and Date): a loaded machine's late timer can't pass the interval for it
+test('writes atomically, debounced, and reloads', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_000_000 });
   const dir = tmp();
   const s = openStore(dir, { minIntervalMs: 50 });
   s.state.reviewed.push('r1');
@@ -76,15 +78,15 @@ test('writes atomically, debounced, and reloads', async () => {
   s.state.reviewed.push('r2');
   s.changed();
   assert.equal(existsSync(join(dir, 'state.json')), false, 'not written synchronously');
-  await wait(20);
+  t.mock.timers.tick(0);
   const first = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
   assert.deepEqual(first.reviewed, ['r1', 'r2']);
   // A second change within the interval waits for it.
   s.state.reviewed.push('r3');
   s.changed();
-  await wait(5);
+  t.mock.timers.tick(49);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).reviewed, ['r1', 'r2']);
-  await wait(80);
+  t.mock.timers.tick(1);
   assert.deepEqual(JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')).reviewed, ['r1', 'r2', 'r3']);
   // No temp file is left behind.
   assert.deepEqual(readdirSync(dir), ['state.json']);

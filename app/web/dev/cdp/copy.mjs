@@ -2,10 +2,10 @@
 // and dark. Checks: no button until the block is hovered, then one at its top right that moves no text; Tab reaches
 // it; a click puts the block's exact text on the clipboard (a stubbed navigator.clipboard.writeText: the headless
 // shell's real clipboard is not the Mac's), with the `!` kept and no trailing newline; the check mark shows still,
-// then the copy icon is back after about 1.5 s; your own prompt's code block has no button.
+// then the copy icon is back at 1.5 s, on a fake clock of the page's timers; your own prompt's code block has no button.
 // usage: run.sh copy (or node copy.mjs <url> <state-dir>). Writes copy-<theme>.png.
 import path from 'node:path';
-import { shot, sleep } from './helpers.mjs';
+import { shot } from './helpers.mjs';
 import { connect } from './cdp.mjs';
 
 const [url, stateDir] = process.argv.slice(2);
@@ -33,6 +33,15 @@ const state = () => ev(`(() => { const p = ${PRE}, b = ${B}, pr = p.getBoundingC
     color: cs.color, done: b.classList.contains('done'), icon: getComputedStyle(b.querySelector('.cp-i')).display, ok: getComputedStyle(b.querySelector('.cp-ok')).display,
     title: b.title, hit: document.elementFromPoint(br.left + br.width / 2, br.top + br.height / 2)?.closest('.copy') === b }; })()`);
 const mouse = async (x, y) => c.cdp('Input.dispatchMouseEvent', { type: 'mouseMoved', x, y });
+// a fake clock for the page's timers (a check's own global, not the page's): once CLOCK is evaluated the page's setTimeout
+// and clearTimeout hold their callbacks, `tick(ms)` runs those due in order, and `restore` hands what is left back to
+// the real timers. So "still at 1.3 s, back at 1.5 s" reads the page's timer, not the machine's speed.
+const CLOCK = `window.__clock = (() => { const st = window.setTimeout, ct = window.clearTimeout, q = new Map(); let now = 0, n = 1e9;
+  window.setTimeout = (fn, ms = 0, ...a) => { q.set(++n, { at: now + Math.max(0, +ms || 0), fn, a }); return n; };
+  window.clearTimeout = (i) => { if (!q.delete(i)) ct.call(window, i); };
+  return { tick(ms) { const end = now + ms; for (;;) { let id = null, t = null; for (const [i, x] of q) if (x.at <= end && (!t || x.at < t.at)) { id = i; t = x; }
+      if (!t) break; q.delete(id); now = t.at; t.fn(...t.a); } now = end; return true; },
+    restore() { window.setTimeout = st; window.clearTimeout = ct; for (const [, x] of q) st.call(window, x.fn, Math.max(0, x.at - now), ...x.a); q.clear(); delete window.__clock; return true; } }; })(), true`;
 
 for (const theme of ['light', 'dark']) {
   await c.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: theme }] });
@@ -52,6 +61,7 @@ for (const theme of ['light', 'dark']) {
   await ev(`window.__copied = []`);
   const b = await ev(`(() => { const r = ${B}.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; })()`);
   await mouse(b.x, b.y);
+  await ev(CLOCK);
   await c.cdp('Input.dispatchMouseEvent', { type: 'mousePressed', x: b.x, y: b.y, button: 'left', clickCount: 1 });
   await c.cdp('Input.dispatchMouseEvent', { type: 'mouseReleased', x: b.x, y: b.y, button: 'left', clickCount: 1 });
   check(`${theme}: a click copies the block's exact text, the ! kept, no trailing newline`, await until(`window.__copied.length === 1`) && await ev(`window.__copied[0]`) === CMD, await ev(`window.__copied`));
@@ -59,9 +69,11 @@ for (const theme of ['light', 'dark']) {
   check(`${theme}: the check mark shows in place of the copy icon, in green`, done.done && done.ok === 'block' && done.icon === 'none' && done.op === 1 && done.title === 'Copied', done);
   check(`${theme}: the check mark is still`, await ev(`${B}.getAnimations({ subtree: true }).length === 0 && getComputedStyle(${B}.querySelector('.cp-ok')).animationName === 'none'`));
   await shot(c, path.join(stateDir, `copy-${theme}-done.png`), await ev(`(() => { const r = ${PRE}.getBoundingClientRect(); return { x: r.right - 120, y: r.top - 8, width: 128, height: 40 }; })()`));
-  await sleep(1300);
-  check(`${theme}: it still shows the check at 1.3 s`, (await state()).done);
-  check(`${theme}: the copy icon is back by 1.8 s`, await until(`!${B}.classList.contains('done') && ${B}.title === 'Copy'`, 1000));
+  await ev(`__clock.tick(1300)`);
+  check(`${theme}: it still shows the check at 1.3 s (the page's clock)`, (await state()).done);
+  await ev(`__clock.tick(200)`);
+  check(`${theme}: the copy icon is back at 1.5 s (the page's clock)`, await ev(`!${B}.classList.contains('done') && ${B}.title === 'Copy'`));
+  await ev(`__clock.restore()`);
 }
 
 // Tab reaches the button; the second block's copy goes through the keyboard

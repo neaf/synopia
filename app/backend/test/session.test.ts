@@ -12,7 +12,7 @@ import { IDLE_AWAY_MS, IDLE_MS, IDLE_PRESSED_MS, idleTime, resolveModel } from '
 import type { Harness, IdleClass, TerminalSource } from '../src/session.ts';
 import type { Terminal } from '../src/cli-terminals.ts';
 import { MAX_TOTAL_IMAGE_BYTES, imageError } from '../src/sdk.ts';
-import { emit, fakeQuery } from './support/fake-query.ts';
+import { emit, fakeQuery, until, fakeClock, advance } from './support/fake-query.ts';
 import { openStore } from '../src/store.ts';
 import type { Client } from '../src/server.ts';
 
@@ -69,7 +69,7 @@ test('session: every process start, a resume included, loads the plugin with its
   assert.deepEqual(first.settings, { bashEditDiffEnabled: true, skillOverrides: { greet: 'off', 'kit-common': 'off' } });
   assert.deepEqual(first.systemPrompt, { type: 'preset', preset: 'claude_code', append: 'names\n\nrules', snapshot: false });
   emit(t.q.calls[0], RESULT);
-  await tick(60);
+  await until(() => t.q.calls[0].out.ended && t.s().phase === 'idle', 10_000, 'the idle end'); // the process ended
   rules = false; // your CLAUDE.md now holds the rules: the next process takes the change
   t.s().send('two');
   const second = t.q.calls[1].options;
@@ -112,10 +112,8 @@ test('session: idle, running, ending at the idle end, idle at the exit, then run
   t.sessions.get(SID)!.send('one');
   assert.equal(t.s().phase, 'running');
   emit(t.q.calls[0], RESULT);
-  await tick(60);
-  assert.equal(t.q.calls[0].out.ended, true, 'the idle end closed its input');
-  await tick();
-  assert.equal(t.s().phase, 'idle');
+  await until(() => t.q.calls[0].out.ended, 10_000, 'the idle end'); // the idle end closed its input
+  await until(() => t.s().phase === 'idle', 10_000, 'idle at the exit');
   t.sessions.get(SID)!.send('two');
   assert.equal(t.s().phase, 'running');
   assert.equal(t.q.calls.length, 2);
@@ -129,21 +127,22 @@ test('idle end by view and pressure (2026-11-30): 30 min in view, 10 not, 2 unde
   assert.deepEqual((['view', 'away', 'pressed'] as const).map((c) => idleTime(30, c)), [30, 30, 30]);
 });
 
-test('session: the idle end follows its class, counted from the turn\'s end when the class changes (2026-11-30)', async () => {
+test('session: the idle end follows its class, counted from the turn\'s end when the class changes (2026-11-30)', async (tc) => {
+  fakeClock(tc);
   let cls: IdleClass = 'view';
   const asked: string[] = [];
   const t = setup({ idleMs: 120, idleClass: (sid) => { asked.push(sid); return cls; } });
   const s = t.sessions.get(SID)!;
   s.send('one');
   emit(t.q.calls[0], RESULT);
-  await tick(40);
+  await advance(tc, 40);
   assert.equal(t.q.calls[0].out.ended, false, 'in view: 120 ms');
   assert.ok(asked.includes(SID), 'its class was asked');
   cls = 'away';
   t.sessions.idleChanged(); // away is capped by the same 120 ms here: the time still counts from the turn's end
-  await tick(40);
+  await advance(tc, 40);
   assert.equal(t.q.calls[0].out.ended, false);
-  await tick(70);
+  await advance(tc, 40);
   assert.equal(t.q.calls[0].out.ended, true, 'ended 120 ms after the turn, not after the change');
   t.sessions.stop();
 });
@@ -153,14 +152,15 @@ const stopHook = (c: { options: { hooks?: Record<string, { hooks: ((i: unknown, 
   Promise.all((c.options.hooks?.Stop ?? []).flatMap((m) => m.hooks.map((h) => h({ hook_event_name: 'Stop', session_crons: crons, ...extra }, undefined, { signal: new AbortController().signal }))));
 const CRON = { id: 'a1b2c3d4', schedule: '0 9,14 * * 1-5', recurring: true, prompt: 'Look at the overnight build.' };
 
-test('session: a scheduled task keeps the process past the idle time; with none left the idle end applies again (2026-11-30)', async () => {
+test('session: a scheduled task keeps the process past the idle time; with none left the idle end applies again (2026-11-30)', async (tc) => {
+  fakeClock(tc);
   const t = setup({ idleMs: 30 });
   t.sessions.get(SID)!.send('make a schedule');
   const c = t.q.calls[0];
   assert.ok(c.options.hooks?.Stop?.length, 'a Stop hook reads the scheduled tasks');
   await stopHook(c, [CRON]);
   emit(c, RESULT);
-  await tick(60);
+  await advance(tc, 60);
   assert.equal(c.out.ended, false, 'no idle end while a task is scheduled');
   assert.deepEqual(t.s().scheduled, [CRON]);
   const meta = t.take('session').filter((m) => m.id === SID).at(-1) as { crons?: unknown[] };
@@ -171,9 +171,9 @@ test('session: a scheduled task keeps the process past the idle time; with none 
   emit(c, { type: 'system', subtype: 'init', session_id: SID });
   await stopHook(c, []);
   emit(c, RESULT);
-  await tick(60);
+  await advance(tc, 60);
   assert.equal(c.out.ended, true, 'the idle end, once no task is left');
-  await tick();
+  await advance(tc, 5);
   assert.deepEqual(t.s().scheduled, []);
   assert.ok(t.logs.includes('session.crons'));
   t.sessions.stop();
@@ -219,14 +219,17 @@ test('session: a close while the start check runs starts nothing', async () => {
 test('session: after quit a process exit runs nothing: no toast, no next process', async () => {
   const t = setup({ idleMs: 30 });
   t.sessions.get(SID)!.send('one');
-  t.q.calls[0].exitDelay = 50; // the process takes a while to go after its input closes
+  let exit!: () => void;
+  t.q.calls[0].exit = new Promise<void>((r) => { exit = r; }); // the process goes after its input closes, when the test lets it
   emit(t.q.calls[0], RESULT);
-  await tick(45);
+  await until(() => t.q.calls[0].inputClosed, 10_000, 'the idle end');
   assert.equal(t.s().phase, 'ending');
   t.sessions.get(SID)!.send('for the next process');
   t.take('toast');
   t.sessions.stop();
-  await tick(80);
+  exit();
+  await until(() => t.s().phase !== 'ending', 10_000, 'the exit');
+  await tick(20);
   assert.equal(t.q.calls.length, 1, 'the queued message starts no process during the quit');
   assert.equal(t.take('toast').length, 0);
   assert.notEqual(t.last()?.state.status, 'failed');

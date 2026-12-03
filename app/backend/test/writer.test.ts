@@ -8,7 +8,7 @@ import {
 } from '../src/writer.ts';
 import type { Turn, WriterSource } from '../src/writer.ts';
 import { writerOptions } from '../src/sdk.ts';
-import { emit, fakeQuery, result } from './support/fake-query.ts';
+import { emit, fakeQuery, result, fakeClock, advance } from './support/fake-query.ts';
 import { openStore } from '../src/store.ts';
 import { Transcripts } from '../src/transcripts.ts';
 import { Publisher } from '../src/publisher.ts';
@@ -104,46 +104,48 @@ test('options: no tools, no MCP, no hooks, its own prompt, no saved session, its
   assert.equal(o.resume, undefined);
 });
 
-test('fewer calls (2026-11-30): a session\'s next call waits for its spacing, others go meanwhile; none under pressure', async () => {
+test('fewer calls (2026-11-30): a session\'s next call waits for its spacing, others go meanwhile; none under pressure', async (t) => {
+  fakeClock(t); // the debounce and the spacing on a fake clock
   const dir = tmp('synopia-writer-');
   const store = openStore(dir);
   const q = writerFake(good);
   const { src } = source(turns3);
   const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 5, spacingMs: 150 });
   w.turnEnded('s1');
-  await wait(40);
+  await advance(t, 40);
   assert.equal(q.calls.length, 1, 'the first call goes after the debounce');
   w.turnEnded('s1');
   w.turnEnded('s2');
-  await wait(50);
+  await advance(t, 50);
   assert.equal(q.calls.length, 2, 's2 went; s1 waits for its spacing');
-  await wait(120);
+  await advance(t, 120);
   assert.equal(q.calls.length, 3, 's1 went once its spacing was over');
   w.setPaused(true);
   w.turnEnded('s3');
-  await wait(60);
+  await advance(t, 60);
   assert.equal(q.calls.length, 3, 'under pressure nothing starts');
   w.setPaused(false);
-  await wait(30);
+  await advance(t, 30);
   assert.equal(q.calls.length, 4, 'it goes when the pressure ends');
   w.stop();
   store.close();
 });
 
-test('debounce: several results in a row make one call, after the quiet period', async () => {
+test('debounce: several results in a row make one call, after the quiet period', async (t) => {
+  fakeClock(t); // the quiet period on a fake clock
   const dir = tmp('synopia-writer-');
   const store = openStore(dir);
   const q = writerFake(good);
   const { src, changed } = source(turns3);
   const w = new Writer({ store, source: src, stateDir: dir, sdk: q.sdk, debounceMs: 30, spacingMs: 0 });
   w.turnEnded('s1');
-  await wait(10);
+  await advance(t, 10);
   w.turnEnded('s1');
-  await wait(10);
+  await advance(t, 10);
   w.turnEnded('s1');
-  await wait(15);
+  await advance(t, 15);
   assert.equal(q.calls.length, 0, 'still inside the 30 ms window');
-  await wait(40);
+  await advance(t, 40);
   assert.equal(q.calls.length, 1);
   assert.equal(q.calls[0].options.cwd, path.join(dir, 'writer'));
   assert.ok(fs.statSync(path.join(dir, 'writer')).isDirectory());
@@ -151,7 +153,7 @@ test('debounce: several results in a row make one call, after the quiet period',
   assert.equal(store.state.written.s1.title, 'Fix the login test');
   assert.equal(store.state.written.s1.now, 'Claude fixed it; your turn to review');
   // its own result never comes back: no second call
-  await wait(100);
+  await advance(t, 100);
   assert.equal(q.calls.length, 1);
   w.stop();
   store.close();

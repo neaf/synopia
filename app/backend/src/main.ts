@@ -53,7 +53,7 @@ const OPTIONS = {
   'idle-ms': { type: 'string' }, // test-only: a shorter idle end than 30 min
   'exit-idle-ms': { type: 'string' }, // test-only: a shorter daemon idle exit than 30 min
   'update-read-ms': { type: 'string' }, // test-only: a shorter update reading than 10 s
-  'successor-ms': { type: 'string' }, // test-only: a shorter wait for a new daemon than 20 s
+  'successor-ms': { type: 'string' }, // test-only: another wait for a new daemon than 20 s (shorter, or a loaded machine's)
   'dry-run': { type: 'boolean', default: false }, // `open` and a take-over's signal log and act on nothing (checks)
   after: { type: 'string' }, // set by the daemon this one replaces: wait for its pid to go first
   harness: { type: 'string' }, // the agent-harness plugin folder (bundle.ts), from the app's config.json; dev and checks pass none

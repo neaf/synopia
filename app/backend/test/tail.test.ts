@@ -136,7 +136,7 @@ test('a subagents folder created later is picked up by the watcher', async (t) =
   assert.deepEqual(seen, ['cccc']);
 });
 
-test('first read of a 50 MB transcript takes under 2 s', (t) => {
+test('first read of a 50 MB transcript takes under 2 s of CPU', (t) => {
   const file = path.join(tmp(t), 'big.jsonl');
   const fd = fs.openSync(file, 'w');
   const filler = 'made-up filler text for the timing test. '.repeat(300); // about 12 KB
@@ -164,14 +164,16 @@ test('first read of a 50 MB transcript takes under 2 s', (t) => {
     size += Buffer.byteLength(chunk);
   }
   fs.closeSync(fd);
-  const start = performance.now();
+  // the CPU time the read costs, not the wall clock: on a loaded machine the process waits for a core (2026-12-03:
+  // 520 to 690 ms of CPU took 2.2 to 6.1 s at a load average of 23)
+  const cpu0 = process.cpuUsage();
   const tr = new Transcript({ home: '/Users/fixture' });
   const tail = new Tailer(file, { onRecords: (r) => tr.pushAll(r), pollMs: 0, watch: false });
   tail.check();
-  const ms = performance.now() - start;
+  const cpu = process.cpuUsage(cpu0), ms = (cpu.user + cpu.system) / 1000;
   assert.ok(tr.total > 4000, `items ${tr.total}`);
   assert.equal(tr.get(`t${10}`)?.state, 'done');
-  assert.ok(ms < 2000, `first read took ${Math.round(ms)} ms`);
+  assert.ok(ms < 2000, `first read took ${Math.round(ms)} ms of CPU`);
 });
 
 test('start reads a large backlog in slices, letting the event loop run between them (L7)', async (t) => {

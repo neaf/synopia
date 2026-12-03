@@ -30,6 +30,12 @@ after(killOwned);
 process.on('exit', killOwned);
 for (const [sig, n] of [['SIGTERM', 15], ['SIGINT', 2], ['SIGHUP', 1]] as const) process.once(sig, () => { killOwned(); process.exit(128 + n); });
 
+// How long a wait on a process start may take before it counts as a hang: a start is waited on as an event (its
+// daemon.json, its log line, its exit), and this only guards against one that never comes. On a loaded machine a
+// daemon's start took over 20 s (2026-12-03, a load average of 28: other sessions' test runs beside this suite's
+// own daemons), so a guard near that failed tests with no bug.
+export const START_MS = 120_000;
+
 export async function waitFor<T>(get: () => T | null | undefined | false, ms = 15_000, what = 'a condition'): Promise<T> {
   const end = Date.now() + ms;
   for (;;) {
@@ -61,7 +67,7 @@ export async function startDaemon(args: string[], opts: { stateDir?: string; mai
   const child = spawn(process.execPath, [...NODE_FLAGS, opts.main ?? MAIN, '--state-dir', stateDir, ...args], { stdio: opts.stdio ?? ['ignore', 'pipe', 'pipe'] });
   const exited = once(child, 'exit');
   const info = await Promise.race([
-    waitFor(() => { const i = readDaemonInfo(stateDir); return i?.pid === child.pid ? i : null; }, 20_000, 'daemon.json'),
+    waitFor(() => { const i = readDaemonInfo(stateDir); return i?.pid === child.pid ? i : null; }, START_MS, 'daemon.json'),
     exited.then(([code]) => { throw new Error(`the daemon exited with ${code} before it was ready`); }),
   ]).catch((e) => {
     child.kill('SIGKILL'); // never ready: a daemon left running keeps the test file's process, and the whole run, alive

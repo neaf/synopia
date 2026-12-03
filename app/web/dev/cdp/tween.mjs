@@ -16,7 +16,9 @@ const ev = c.ev;
 // The tweens run on the document timeline (tween.js), and so does the sampling: frame times and windows are
 // timeline ms. While it samples, the timeline runs at RATE (CDP Animation.setPlaybackRate), so a 300 ms tween
 // gets several frames even when a loaded machine draws few a second; every check is about the shape, in timeline ms.
-const RATE = 0.25;
+// 0.1 (2026-12-03): at 0.25 a run beside three other suites at a load average of 5 drew a 480 ms tween in two frames
+// (one late frame after the change), so "over several frames" failed with no bug.
+const RATE = 0.1;
 const slow = async (fn) => { await c.cdp('Animation.setPlaybackRate', { playbackRate: RATE });
   try { return await fn(); } finally { await c.cdp('Animation.setPlaybackRate', { playbackRate: 1 }); } };
 // a background tab gets no animation frames: bring it to front first
@@ -57,10 +59,11 @@ await ev(`(() => {
   window.TW_SAMPLE = (change, key, ms) => new Promise(done => {
     const now = () => document.timeline.currentTime, out = [], t0 = now(), b = geo();
     TW_CHANGE[change](); __synopia.render('side');
+    const at0 = geo(); // in the same task as the change: the timeline hasn't moved, so this is the tween at its start
     const iv = setInterval(() => __synopia.render('side'), 40); // full re-renders mid-tween must neither restart nor skip it
     const f = () => { const r = row(), ln = r && r.querySelector('.r-main > [data-line="' + key + '"]'), g = geo();
       out.push({ t: now() - t0, ...g, line: !!ln, lh: ln ? ln.getBoundingClientRect().height : 0, op: ln ? +getComputedStyle(ln).opacity : null });
-      if (now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ before: b, frames: out, anims: document.getAnimations().filter(a => a.id === 'side-line').length }); } };
+      if (now() - t0 < ms) requestAnimationFrame(f); else { clearInterval(iv); done({ before: b, at0, frames: out, anims: document.getAnimations().filter(a => a.id === 'side-line').length }); } };
     requestAnimationFrame(f); });
   // the row's geometry, lines and L corners included, to compare with a fresh render
   window.TW_SHAPE = () => { const r = row(), o = r.getBoundingClientRect();
@@ -72,7 +75,8 @@ function judge(name, res, coming) {
   const fr = res.frames, b = res.before;
   if (!fr.length) return check(name + ': frames sampled', false, 'none');
   const end = fr.at(-1), full = Math.max(...fr.map((f) => f.lh));
-  check(name + ': first frame keeps the old height (no jump)', eq(fr[0].h, b.h, 1.5), fr[0].h + ' vs ' + b.h);
+  // read in the task of the change, not at the first frame: a late frame (a loaded machine) is already into the tween
+  check(name + ': at its start the row keeps the old height (no jump)', !!res.at0 && eq(res.at0.h, b.h, 1.5), res.at0?.h + ' vs ' + b.h);
   const steps = fr.slice(1).map((f, i) => f.h - fr[i].h), delta = Math.abs(end.h - b.h);
   check(name + ': height changes ' + (coming ? 'up' : 'down') + ' only, in small steps', delta > 8 && steps.every((s) => (coming ? s >= -0.05 : s <= 0.05) && Math.abs(s) < delta * 0.6), JSON.stringify(steps.map((s) => +s.toFixed(1))));
   check(name + ': several frames between (it tweens)', fr.filter((f) => f.h > Math.min(b.h, end.h) + 0.5 && f.h < Math.max(b.h, end.h) - 0.5).length >= 3, String(fr.length));

@@ -9,7 +9,7 @@ import { Sessions } from '../src/sessions.ts';
 import { Folders } from '../src/folders.ts';
 import { StreamPreview } from '../src/session.ts';
 import { STATE_FLAG } from '../src/sdk.ts';
-import { emit, fakeQuery } from './support/fake-query.ts';
+import { emit, fakeQuery, until } from './support/fake-query.ts';
 import { openStore } from '../src/store.ts';
 import { patchUi } from '../src/ui-state.ts';
 import type { Client } from '../src/server.ts';
@@ -1040,14 +1040,16 @@ test('idle end: a message sent while the process is ending goes to the next proc
   emit(t.q.calls[0], init(REAL));
   emit(t.q.calls[0], RESULT);
   await tick();
-  t.q.calls[0].exitDelay = 80;
-  await new Promise((r) => setTimeout(r, 50)); // the idle end closed the input; the exit comes later
+  let exit!: () => void;
+  t.q.calls[0].exit = new Promise<void>((r) => { exit = r; }); // the process goes only when the test lets it
+  await until(() => t.q.calls[0].inputClosed, 10_000, 'the idle end'); // the idle end closed the input; the exit comes later
   t.take();
   assert.equal(t.sessions.get(REAL)!.send('during the exit').ok, true);
   await tick();
   assert.equal(t.q.calls.length, 1, 'never two processes for one session');
   assert.equal(t.take('session').at(-1)?.state.status, 'busy');
-  await new Promise((r) => setTimeout(r, 120));
+  exit();
+  await until(() => t.q.calls.length === 2, 10_000, 'the next process');
   assert.equal(t.q.calls.length, 2, 'a new process once the old one exited');
   assert.equal(t.q.calls[1].options.resume, REAL);
   assert.deepEqual(t.q.calls[1].inputs.map((m) => m.message.content), ['during the exit']);
