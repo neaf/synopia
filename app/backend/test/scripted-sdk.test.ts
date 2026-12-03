@@ -15,6 +15,7 @@ import { CliTerminals } from '../src/cli-terminals.ts';
 import { readMenu } from '../src/sdk.ts';
 import { openScripted, seedState, ScriptClock, SCRIPT_FILE } from '../dev/scripted-sdk.ts';
 import type { Script } from '../dev/scripted-sdk.ts';
+import { until } from './support/fake-query.ts';
 import type { Client } from '../src/server.ts';
 import type { SessionState } from '../src/status.ts';
 
@@ -80,9 +81,10 @@ test('scripted: the main fixture\'s cards, working session and stream preview, o
     assert.ok(Math.abs(Date.now() - 120_000 - perm.since) < 2000, 'the card is 2 min old (ago)');
     assert.equal(meta(S2).status, 'waiting');
     assert.ok(Math.abs(Date.now() - 240_000 - meta(S2).since) < 2000);
-    await sleep(700); // the stream's last delta is 600 ms in
+    const streamOf = () => (publisher.sessions() as { id: string; stream: string | null }[]).find((s) => s.id === S4);
+    await until(() => streamOf()?.stream?.endsWith('report back.'), 10_000, 'the stream\'s last delta'); // 600 ms in
     assert.equal(meta(S4).status, 'busy');
-    const stream = (publisher.sessions() as { id: string; stream: string | null }[]).find((s) => s.id === S4);
+    const stream = streamOf();
     assert.equal(stream?.stream, "Two subagents are still running. I'll merge their changes when both report back.");
     assert.ok([S1, S2, S4].every((s) => meta(s).driven), 'Synopia\'s own processes drive them');
     // the menu from S1's running process: HTML unescaped, internal commands left out
@@ -93,8 +95,7 @@ test('scripted: the main fixture\'s cards, working session and stream preview, o
     // an answer settles the request: working, then the script's result 3 s later
     assert.equal(sessions.get(S2)!.answer('req-question-1', { questions: [{ picks: ['No'] }, { picks: ['Docs'] }] }).ok, true);
     assert.ok(!publisher.pending().some((p) => p.request.id === 'req-question-1'));
-    await sleep(20);
-    assert.equal(meta(S2).status, 'busy');
+    await until(() => meta(S2).status === 'busy', 10_000, 'S2 working');
   } finally { stop(); }
 });
 
@@ -176,9 +177,7 @@ test('scripted: a message that starts a turn and bash mode\'s context go to the 
     assert.equal(meta(S1).status, 'busy');
     const last = JSON.parse(fs.readFileSync(file, 'utf8').trim().split('\n').pop()!);
     assert.deepEqual([last.type, last.uuid, last.sessionId, last.message.content], ['user', uuid, S1, 'Read the notes again.']);
-    await sleep(60);
-    transcripts.poll();
-    assert.equal(meta(S1).status, 'idle', 'the script\'s onSend ended the turn');
+    await until(() => { transcripts.poll(); return meta(S1).status === 'idle'; }, 10_000, 'the turn\'s end'); // the script's onSend ended the turn
     // bash mode's context: a user message with shouldQuery false, no turn
     const before = fs.readFileSync(file, 'utf8').split('\n').length;
     const proc = (sessions as unknown as { live: Map<string, { proc: { pushQuiet(t: string, u: string): void } }> }).live.get(S1)!.proc;
@@ -209,9 +208,8 @@ test('scripted: a turn a `!` command woke writes no turn end; its result gives t
     const uuid = '0e0e0e0e-0000-4000-8000-00000000000e';
     const proc = (sessions as unknown as { live: Map<string, { proc: { pushBang(t: string, u: string): void } }> }).live.get(S1)!.proc;
     proc.pushBang('<bash-input>ls demo</bash-input>\n<bash-stdout>notes.md\n</bash-stdout><bash-stderr></bash-stderr>', uuid);
-    await sleep(80);
-    transcripts.poll();
-    assert.equal(meta(S1).status, 'idle');
+    // the session reads idle before the turn starts too: wait for the result, which gives the row its time
+    await until(() => { transcripts.poll(); return meta(S1).status === 'idle' && transcripts.get(S1)?.get(uuid)?.workedMs != null; }, 10_000, 'the result');
     const recs = fs.readFileSync(file, 'utf8').trim().split('\n').flatMap((l) => { try { return [JSON.parse(l)]; } catch { return []; } }); // the fixture holds a broken line
     const at = recs.findIndex((r) => r.uuid === uuid);
     assert.deepEqual(recs.slice(at).map((r) => r.subtype ?? r.type), ['user', 'assistant'], 'no turn end after the reply');
@@ -286,8 +284,8 @@ test('scripted: a fork with another cwd gets a new id and a file under the new f
   const prompt = { async *[Symbol.asyncIterator]() { yield* await new Promise<unknown[]>((r) => { push = (m) => r([m]); }); } };
   const q = t.scripted.sdk.query({ prompt: prompt as never, options: { cwd: next, resume: S2, forkSession: true, canUseTool: (async () => ({ behavior: 'deny', message: 'no' })) as never } });
   push!({ type: 'user', message: { role: 'user', content: 'Moved here.' }, parent_tool_use_id: null, uuid: '0e9b7f1c-0000-4000-8000-0000000000f1', shouldQuery: false });
-  await sleep(20);
-  const list = await t.scripted.sdk.listSessions();
+  let list = await t.scripted.sdk.listSessions(); // the fork is written as the query starts: listed once it is
+  for (const end = Date.now() + 10_000; !list.some((s) => s.cwd === next) && Date.now() < end; list = await t.scripted.sdk.listSessions()) await sleep(5);
   const fork = list.find((s) => s.cwd === next);
   assert.ok(fork && fork.sessionId !== S2, 'a new id, listed under the new folder');
   const file = path.join(t.claudeDir, 'projects', next.replace(/[^A-Za-z0-9]/g, '-'), `${fork!.sessionId}.jsonl`);

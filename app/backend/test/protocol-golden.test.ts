@@ -7,13 +7,14 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { startDaemon, connectPage, fixtureCopy, scripted } from './daemon-harness.ts';
+import { startDaemon, connectPage, fixtureCopy, scripted, START_MS } from './daemon-harness.ts';
 import type { Msg } from './daemon-harness.ts';
 import { SERVER, VERSION, problem } from '../../web/js/protocol.js';
 
 const GOLDEN = new URL('./golden/', import.meta.url).pathname;
 const S1 = '11111111-0000-4000-8000-000000000001', S2 = '22222222-0000-4000-8000-000000000002', S4 = '44444444-0000-4000-8000-000000000004';
 const AGENT = 'aaaa0001', LATE = 'aaaa0005';
+const STREAM = "Two subagents are still running. I'll merge their changes when both report back."; // S4's preview, whole (the fixture script)
 
 // Clock-relative values (a status's or a request's start, set by the script's `ago` or the run's clock), the temp
 // folder and the daemon's code hash are the only parts that differ between runs.
@@ -41,14 +42,22 @@ function golden(name: string, got: unknown) {
 
 test('protocol: the fixture tree\'s frames equal the goldens', async (t) => {
   const claude = fixtureCopy();
-  // one more scripted request, 4 s in: it arrives as a pending frame on the connected page
+  // one more scripted request, on a message the test sends to S1 after the hello: it arrives as a pending frame on
+  // the connected page (a cue, not a time: 4 s after the start was before the hello on a loaded machine)
   const scriptFile = join(claude, 'sdk-script.json');
   const script = JSON.parse(readFileSync(scriptFile, 'utf8'));
-  script.sessions[S1].steps = [{ after: 4000, ask: { id: 'req-golden-1', tool: 'Bash', toolUseId: 'toolu_golden1', input: { command: 'ls', description: 'List the folder.' } } }];
+  script.sessions[S1].onSend = [{ ask: { id: 'req-golden-1', tool: 'Bash', toolUseId: 'toolu_golden1', input: { command: 'ls', description: 'List the folder.' } } }];
   writeFileSync(scriptFile, JSON.stringify(script));
   const d = await startDaemon([...scripted(claude), '--no-parent']);
   t.after(() => d.stop());
-  await new Promise((ok) => setTimeout(ok, 1500)); // the script's first steps (streams at 300 and 600 ms) have played
+  // the script's first steps (S4's stream, its last delta 600 ms in) have played: a page's hello has the whole preview
+  for (const end = Date.now() + START_MS; ;) {
+    const h = await connectPage(d.info);
+    await h.close();
+    if ((h.hello.sessions as { id: string; stream?: string }[]).find((s) => s.id === S4)?.stream === STREAM) break;
+    if (Date.now() > end) throw new Error('timed out waiting for the stream preview');
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
   const p = await connectPage(d.info);
   t.after(() => p.close());
   const n = (m: Msg) => normal(m, claude);
@@ -66,6 +75,7 @@ test('protocol: the fixture tree\'s frames equal the goldens', async (t) => {
   golden('pending-cleared', n(await p.next('pending', (m) => m.sid === S2, 5000, at)));
   golden('session', n(await p.next('session', (m) => m.id === S2, 5000, at)));
 
+  p.send({ t: 'send', id: 'golden-send', sid: S1, text: 'List the folder.' });
   golden('pending-request', n(await p.next('pending', (m) => m.sid === S1, 10_000)));
 
   // a subagent's transcript grows: its agent entry goes out again

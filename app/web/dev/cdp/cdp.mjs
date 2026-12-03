@@ -104,5 +104,35 @@ export async function connect(port = +process.env.SYNOPIA_CHROME_PORT, limit = 1
     console.log(`${results.length - f.length}/${results.length} pass`); f.forEach((x) => console.log(x));
     if (f.length) process.exitCode = 1;
   };
-  return { cdp, ev, until, check, results, key, load, mouse, print, onEvent: (f) => listeners.push(f), close: () => ws.close() };
+  // the page's main-thread work, for the perf mode (run.sh perf): CPU throttling off, a Chrome trace from now until
+  // the returned stop() resolves, and the renderer main thread's tasks in it (`RunTask`): {total, longest, tasks},
+  // in ms. A task's duration is CPU work plus the time the thread was kept off the CPU, so it is measured with one
+  // suite running, never under run.sh all
+  const trace = async () => {
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 1 });
+    const events = [];
+    let complete; const finished = new Promise((r) => { complete = r; });
+    const l = (m) => { if (m.method === 'Tracing.dataCollected') events.push(...m.params.value); else if (m.method === 'Tracing.tracingComplete') complete(); };
+    listeners.push(l);
+    const r = await cdp('Tracing.start', { transferMode: 'ReportEvents', traceConfig: { includedCategories: ['__metadata', 'devtools.timeline', 'disabled-by-default-devtools.timeline'] } });
+    if (r.error) throw new Error('Tracing.start: ' + r.error.message);
+    return async () => {
+      await cdp('Tracing.end'); await finished; listeners.splice(listeners.indexOf(l), 1);
+      const main = new Set(events.filter((e) => e.ph === 'M' && e.name === 'thread_name' && e.args?.name === 'CrRendererMain').map((e) => `${e.pid}:${e.tid}`));
+      const by = new Map(); // per renderer main thread: the page's is the busiest one
+      for (const e of events) if (e.ph === 'X' && e.name === 'RunTask' && main.has(`${e.pid}:${e.tid}`)) { const k = `${e.pid}:${e.tid}`; (by.get(k) || by.set(k, []).get(k)).push([e.ts, e.ts + e.dur]); }
+      // a task run inside another (a nested loop) counts once: the outermost tasks only
+      const outer = (ts) => { const o = []; for (const t of ts.sort((a, b) => a[0] - b[0] || b[1] - a[1])) if (!o.length || t[0] >= o[o.length - 1][1]) o.push(t); return o; };
+      const ms = ([a, b]) => (b - a) / 1000, sum = (ts) => ts.reduce((s, t) => s + ms(t), 0);
+      const [k, ts] = [...by].map(([k, ts]) => [k, outer(ts)]).sort((a, b) => sum(b[1]) - sum(a[1]))[0] || ['', []];
+      const top = ts.reduce((a, t) => (!a || ms(t) > ms(a) ? t : a), null);
+      // what the longest task spent its time in: its three longest events, for a failure's message
+      const inTop = !top ? [] : events.filter((e) => e.ph === 'X' && e.name !== 'RunTask' && `${e.pid}:${e.tid}` === k && e.ts >= top[0] && e.ts + e.dur <= top[1])
+        .sort((a, b) => b.dur - a.dur).slice(0, 3).map((e) => `${e.name} ${Math.round(e.dur / 1000)}`);
+      const all = events.filter((e) => e.ph === 'X' && e.ts > 0).map((e) => e.ts); // the trace's length, for a reading
+      const span = all.length ? Math.round((all.reduce((a, b) => Math.max(a, b)) - all.reduce((a, b) => Math.min(a, b))) / 1000) : 0;
+      return { total: Math.round(sum(ts)), longest: top ? Math.round(ms(top)) : 0, tasks: ts.length, span, inLongest: inTop };
+    };
+  };
+  return { cdp, ev, until, check, results, key, load, mouse, print, trace, onEvent: (f) => listeners.push(f), close: () => ws.close() };
 }

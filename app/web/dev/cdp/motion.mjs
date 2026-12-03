@@ -150,9 +150,11 @@ await reduce(false);
 console.log('reduced-motion shot: ' + stateDir + '/motion-reduced.png');
 
 // a re-render keeps each running mark's phase (syncMarks pins startTime to the timeline origin)
-const phase = () => ev(`(() => { const a = document.getAnimations().find(a => a.effect?.target?.closest?.('.side .ind')); return a ? { t: a.startTime, cur: a.currentTime } : null; })()`);
-await sleep(200); const p1 = await phase();
-await ev('__synopia.render("side")'); await sleep(120);
+const PHASE = `(() => { const a = document.getAnimations().find(a => a.effect?.target?.closest?.('.side .ind')); return a ? { t: a.startTime, cur: a.currentTime } : null; })()`;
+const phase = () => ev(PHASE);
+// read once the mark is on the timeline (a pending animation has no startTime yet), not after a guessed sleep
+await c.until(`(${PHASE})?.t != null`); const p1 = await phase();
+await ev('__synopia.render("side")'); await c.until(`(${PHASE})?.t != null`);
 const p2 = await phase();
 check('a rebuilt mark keeps its phase (startTime pinned to 0)', !!p1 && !!p2 && p1.t === 0 && p2.t === 0, JSON.stringify([p1, p2]));
 c.print(); c.close();

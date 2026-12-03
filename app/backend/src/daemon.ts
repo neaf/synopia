@@ -220,7 +220,7 @@ export type DaemonOptions = {
   after?: number; // a handover's old daemon: wait for its pid to go before the lock
   exitIdleMs?: number;
   updateReadMs?: number; // test-only: a shorter update reading than 10 s
-  successorMs?: number; // test-only: a shorter wait for the new daemon than 20 s
+  successorMs?: number; // test-only: another wait for the new daemon than 20 s (shorter, or a loaded machine's)
 };
 
 // What the daemon stops, in this order, and what it asks while it runs.

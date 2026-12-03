@@ -190,12 +190,13 @@ await esc();
 check('Esc cancels it: nothing stopped, nothing sent to the command', await c.until(`!document.querySelector('.composer.asking')`, 2000) && (await ev(`__synopia.sent('bangStop').length`)) === 0 && !!(await ev(`__synopia.cur().bang?.running`)));
 await key('i', { code: 'KeyI', vk: 73 });
 check('i: insert mode, the terminal has the keys, the box\'s place says so', await c.until(`__synopia.mode() === 'insert' && __synopia.term()?.focused === true && getComputedStyle(document.querySelector('.tm-i')).display !== 'none'`, 2000));
-const t0 = Date.now();
 await ev('__synopia.spy()');
 await key('c', { code: 'KeyC', vk: 67, ctrl: true });
 check('Ctrl-C goes to it as typed', await c.until(`__synopia.sent('termInput').map(m => m.data).join('') === '\\x03'`, 2000), JSON.stringify(await ev(`__synopia.sent('termInput')`)));
 check('it ends: Stopped, and the mode line goes with the run', await c.until(`/Stopped after/.test(document.getElementById('log').textContent) && !document.querySelector('[data-term-mode]')`, 6000), await ev(`document.getElementById('log').textContent`));
-check('it ended at once (Ctrl-C interrupts it), not after 30 s', Date.now() - t0 < 4000);
+// the run's own length, as the backend recorded it: under the `sleep 30`'s, whatever the machine's load
+const after = await ev(`(document.getElementById('log').textContent.match(/Stopped after (\\d+)s/) || [])[1] || null`);
+check('it ended on Ctrl-C (Stopped after under 30 s), not when its sleep 30 did', after !== null && +after < 30, String(after));
 await ev(`document.querySelector('[data-back]').click()`);
 check('its row reads "Stopped by you after Ns" with the grey square', await c.until(`__synopia.view() === null && __synopia.cur().items.some(i => i.k === 'bang' && i.cmd === 'sleep 30' && i.sh) && /^Stopped by you after \\d+s$/.test([...document.querySelectorAll('#log .bang')].find(x => x.querySelector('.bang-cmd .cmd').textContent === 'sleep 30')?.querySelector('.res.rst')?.textContent || '')`, 6000), await ev(`[...document.querySelectorAll('#log .bang')].pop().textContent`));
 await shot('bang-stopped.png');

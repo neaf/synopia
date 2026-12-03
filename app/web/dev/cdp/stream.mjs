@@ -4,10 +4,12 @@
 // The scripted SDK streams the reply in small text deltas (6 to 14 characters every 20 ms, so rows are cut
 // before their closing pipe), after a message sent from the box (the log scrolls to the end). While it streams the check
 // resizes the viewport, scrolls up and back to the end, and switches to another session and back. Checks: the live
-// line reads "Thinking waiting for the model", then "Thinking writing the reply" (R5.5, 2026-11-27); no
-// long task over 200 ms, an evaluate answers within 500 ms all through, the streamed tables show as tables
-// while they stream, and the landed reply holds its three tables. Then a reload of the long session read from its
-// oldest item: it comes back there, and no long task over 200 ms either. Made-up data only.
+// line reads "Thinking waiting for the model", then "Thinking writing the reply" (R5.5, 2026-11-27); the streamed
+// tables show as tables while they stream, and the landed reply holds its three tables. Then a reload of the long
+// session read from its oldest item: it comes back there. Made-up data only.
+// The page never hangs: with SYNOPIA_PERF=1 (run.sh perf, one suite at a time, never under --page) a Chrome trace of
+// the main thread, CPU throttling off, bounds its longest task and its summed work while it streams and at the
+// reload (docs/Page checks.md, "Performance budgets").
 import fs from 'node:fs';
 import path from 'node:path';
 import { records, writeScript } from './helpers.mjs';
@@ -63,12 +65,17 @@ const { connect, sleep } = await import('./cdp.mjs');
 const [url] = process.argv.slice(2);
 const c = await connect();
 const { ev, check, cdp } = c;
-const LONG = 200, SLOW = 500;
+const PERF = process.env.SYNOPIA_PERF === '1';
+// the perf mode's budgets: no task over 200 ms (a hang the user feels), and the summed work with margin over what it
+// measured alone at a load average of 16 (stream 11.4 s in a 13 s trace, reload 0.46 s; docs/Page checks.md,
+// "Performance budgets")
+const LONG = 200, WORK = { stream: 16000, reload: 1500 };
+const perf = (what, t) => {
+  console.log(`main thread, ${what}: ${t.total} ms in ${t.tasks} tasks over ${t.span} ms, the longest ${t.longest} ms`);
+  check(`${what}: no main-thread task over ${LONG} ms`, t.longest <= LONG, JSON.stringify(t));
+  check(`${what}: the main thread's work under ${WORK[what]} ms`, t.total <= WORK[what], JSON.stringify(t));
+};
 const size = (width, height) => cdp('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: false });
-// long tasks on the page from now until `stop` resolves (buffered: those of the load too)
-const watchLong = (buffered) => ev(`new Promise(r => { const l = []; const o = new PerformanceObserver(x => l.push(...x.getEntries().map(e => Math.round(e.duration))));
-  o.observe({ type: 'longtask', buffered: ${buffered} }); document.addEventListener('synopia-stream-stop', () => { o.disconnect(); r(l); }, { once: true }); })`);
-const stopLong = () => ev(`document.dispatchEvent(new Event('synopia-stream-stop'))`);
 const rowOf = (id) => `[...document.querySelectorAll('#groups .row')].find(r => r.dataset.id === '${id}')`;
 const click = (sel) => ev(`(${sel}).click()`);
 
@@ -77,10 +84,7 @@ const ready = `__synopia.current() === '${S}' && !!__synopia.mounted() && __syno
 await c.load(`${url}#${S.slice(0, 8)}`, ready);
 await ev('document.fonts.ready.then(() => true)');
 
-// the page answers: an evaluate's round trip, every 100 ms, until the stream has landed
-let slowest = 0, pinging = true;
-const pings = (async () => { while (pinging) { const t = Date.now(); await ev('__synopia.mode()'); slowest = Math.max(slowest, Date.now() - t); await sleep(100); } })();
-const long = watchLong(false);
+const streaming = PERF ? await c.trace() : null;
 await ev(`(() => { const ta = document.getElementById('msg'); ta.focus(); ta.value = 'Summarise the demo run.'; ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); })()`);
 // the live line names the model's phase after "Thinking" (R5.5, 2026-11-27): no word back yet, then the reply
 const liveIs = (text) => c.until(`document.querySelector('#log .liveln')?.textContent.replace(/\\s+/g, ' ').trim() === ${JSON.stringify(text)}`, 5000);
@@ -99,13 +103,11 @@ await click(rowOf(S)); await c.until(`__synopia.current() === '${S}' && !!__syno
 while (await ev(`!!__synopia.cur().stream`)) { most = Math.max(most, await tablesWhile()); await sleep(250); }
 const landed = await c.until(`__synopia.cur().state.status !== 'busy' && __synopia.cur().items.some(i => i.k === 'claude' && i.text.startsWith('Here is what the demo run found.'))`, 20000);
 await sleep(300);
-await stopLong(); const during = await long;
-pinging = false; await pings;
+const during = streaming && await streaming();
 check('the reply lands', landed);
 check('tables show as tables while they stream', most >= 2, `most ${most}`);
 check('the landed reply holds three tables', await ev(`[...document.querySelectorAll('#log .ln.claude')].pop().querySelectorAll('.tw table').length`) === 3);
-check(`no long task over ${LONG} ms while it streams`, Math.max(0, ...during) <= LONG, `long tasks ${JSON.stringify(during)}`);
-check(`the page answers within ${SLOW} ms all through`, slowest <= SLOW, `slowest ${slowest} ms`);
+if (during) perf('stream', during);
 
 // a reload of the long session, read from its oldest item: the restore loads the earlier items to find it
 await ev(`document.querySelector('#log [data-earlier]')?.click()`);
@@ -113,12 +115,10 @@ await c.until(`__synopia.cur().items.length === __synopia.cur().total`);
 await ev(`document.getElementById('log').scrollTop = 0`); await sleep(300);
 await ev(`dispatchEvent(new Event('pagehide'))`); // the UI state is stored (ui-state.js)
 await cdp('Page.navigate', { url: 'about:blank' });
+const reloading = PERF ? await c.trace() : null;
 await c.load(`${url}#${S.slice(0, 8)}`, ready);
 check('the reload restores the oldest item', await c.until(`!__synopia.restoring() && document.getElementById('log').scrollTop < 400`), JSON.stringify(await ev('__synopia.anchor()')));
 await ev(`(() => { const l = document.getElementById('log'); l.scrollTop = l.scrollHeight; })()`);
 await sleep(500);
-const reload = watchLong(true); await sleep(100); await stopLong();
-const atLoad = await reload;
-check(`no long task over ${LONG} ms at a reload`, Math.max(0, ...atLoad) <= LONG, `long tasks ${JSON.stringify(atLoad)}`);
-console.log(`long tasks while streaming ${JSON.stringify(during)}, at the reload ${JSON.stringify(atLoad)}; slowest answer ${slowest} ms`);
+if (reloading) perf('reload', await reloading());
 c.print(); c.close();

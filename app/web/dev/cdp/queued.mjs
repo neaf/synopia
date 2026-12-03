@@ -211,34 +211,55 @@ await ev('__synopia.spy()');
 // a short window, so B's log scrolls; at its end before each send
 await c.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 420, deviceScaleFactor: 2, mobile: false });
 const toBottom = async (up = 0) => { await ev(`(() => { const l = document.getElementById('log'); l.scrollTop = l.scrollHeight - l.clientHeight - ${up}; })()`); await sleep(200); };
-// every frame for 900 ms after Enter: the log's scroll, its end, your band in the log and any copy of it outside
-const SAMPLE = (text) => `new Promise(res => { const T = ${JSON.stringify(text)}, log = document.getElementById('log'), ta = document.getElementById('msg'), out = [], t0 = performance.now(), from = log.scrollTop;
+// After Enter, frame by frame (counted, not timed: at least 20 frames, until the log has kept still for 10, at most
+// 600): the log's scroll, its end, your band in the log and any copy of it outside. And how the page moved the log:
+// each scrollTo it asked for (smooth or not) and each scrollTop it set while the log was off its end (a jump),
+// read through the log's own scrollTo and scrollTop for the sample (the check's, removed after).
+const SAMPLE = (text) => `new Promise(res => { const T = ${JSON.stringify(text)}, log = document.getElementById('log'), ta = document.getElementById('msg'), out = [], from = log.scrollTop;
+  const P = Element.prototype, top = Object.getOwnPropertyDescriptor(P, 'scrollTop'), calls = [];
+  log.scrollTo = function (...a) { calls.push({ to: true, smooth: a[0]?.behavior === 'smooth' }); return P.scrollTo.apply(this, a); };
+  Object.defineProperty(log, 'scrollTop', { configurable: true, get() { return top.get.call(this); },
+    set(v) { calls.push({ set: true, off: this.scrollHeight - this.clientHeight - top.get.call(this) }); top.set.call(this, v); } });
+  let still = 0;
   const f = () => { const bands = [...document.querySelectorAll('#log [data-key^="q:"], #log [data-key^="you:"]')].filter(e => e.textContent.includes(T));
     const copies = [...document.querySelectorAll('.prompt, [data-key^="q:"]')].filter(e => !e.closest('#log') && e.textContent.includes(T)).length
       + [...document.querySelectorAll('body *')].filter(e => e.textContent.includes(T) && /fixed|absolute/.test(getComputedStyle(e).position) && !e.closest('#log .log-inner > *')).length;
-    out.push({ top: log.scrollTop, end: log.scrollHeight - log.clientHeight, n: bands.length, copies });
-    if (performance.now() - t0 < 900) requestAnimationFrame(f); else {
+    const waits = [...document.querySelectorAll('${Q}')].filter(e => e.textContent.includes(T)).length;
+    const x = { top: log.scrollTop, end: log.scrollHeight - log.clientHeight, n: bands.length, copies, waits }, p = out[out.length - 1];
+    still = p && x.n === p.n && Math.abs(x.top - p.top) <= 0.5 && Math.abs(x.end - p.end) <= 0.5 ? still + 1 : 0;
+    out.push(x);
+    if (out.length < 600 && (out.length < 20 || still < 10)) requestAnimationFrame(f); else {
+      delete log.scrollTo; delete log.scrollTop;
       const last = [...log.querySelectorAll('.log-inner > :not(.qpin), .qpin > *')].filter(e => !e.matches('.liveln')).pop(), r = last.getBoundingClientRect(), lr = log.getBoundingClientRect();
-      res({ from, out, atEnd: !!last && last.textContent.includes(T), inView: r.top >= lr.top - 0.5 && r.bottom <= lr.bottom + 0.5 }); } };
+      res({ from, out, calls, atEnd: !!last && last.textContent.includes(T), inView: r.top >= lr.top - 0.5 && r.bottom <= lr.bottom + 0.5 }); } };
   ta.value = T; ta.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })); requestAnimationFrame(f); })`;
 const between = (r) => r.out.filter((x) => x.top > r.from + 0.5 && x.end - x.top > 0.5).length; // frames on the way to the end
 const settled = (r) => { const z = r.out[r.out.length - 1]; return z.end - z.top < 1; };
+const smooth = (r) => r.calls.some((x) => x.to && x.smooth); // the page asked for a smooth scroll
+const jumped = (r) => r.calls.some((x) => x.set && x.off > 1); // the page set scrollTop with the log off its end
 const once = (r) => r.out.some((x) => x.n === 1) && r.out.every((x) => x.n <= 1 && x.copies === 0); // your band once, in the log; no copy flies
 await toBottom();
 const tw = await ev(SAMPLE('Read them again.'));
+// not queued: the server's outbox entry for it says so, and no frame showed it waiting (it may land and leave the
+// outbox at any time, so the outbox is read from the frames the server sent, not at one moment)
+const ob = await ev(`__synopia.received('session').flatMap(m => m.outbox || []).filter(o => o.text === 'Read them again.').map(o => o.queued)`);
 check('idle session: sent, nothing waits, the prompt shows at once', (await ev(`__synopia.sent('send').length`)) === 1
-  && (await ev(`__synopia.cur().outbox.length >= 1 && __synopia.cur().outbox[0].queued === false`)) && tw.out.some((x) => x.n === 1) && (await queuedRows()) === 0);
+  && ob.length >= 1 && ob.every((q) => q === false) && tw.out.some((x) => x.n === 1) && tw.out.every((x) => x.waits === 0) && (await queuedRows()) === 0, JSON.stringify(ob));
 check('sent at the end: your band ends the log, in view, and no copy of it moves across the log', tw.atEnd && tw.inView && once(tw), JSON.stringify(tw).slice(0, 600));
-check('sent at the end: the log scrolls smoothly to the end (a few frames between, never back)', between(tw) >= 2 && settled(tw) && tw.out.every((x, i) => i === 0 || x.top >= tw.out[i - 1].top - 0.5), JSON.stringify(tw.out.map((x) => [x.top, x.end])).slice(0, 600));
+// smooth is the page's request (a smooth scrollTo, never a jump); how many frames Chrome draws on the way is the
+// machine's speed, so it is printed, not asserted
+check('sent at the end: the log scrolls smoothly to the end (a smooth scroll asked, no jump, never back, at the end)', smooth(tw) && !jumped(tw) && settled(tw) && tw.out.every((x, i) => i === 0 || x.top >= tw.out[i - 1].top - 0.5),
+  JSON.stringify({ calls: tw.calls, frames: tw.out.map((x) => [x.top, x.end]) }).slice(0, 600));
+console.log(`sent at the end: ${tw.out.length} frames sampled, ${between(tw)} on the way to the end`);
 check('the box empties at once', await ev(`document.getElementById('msg').value === ''`));
 await toBottom();
 await c.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'reduce' }] });
 const tr = await ev(SAMPLE('And list the demo files.'));
-check('reduced motion: sent at the end, the log jumps to the end (no frame between)', between(tr) === 0 && settled(tr) && tr.atEnd && tr.inView && once(tr), JSON.stringify(tr).slice(0, 600));
+check('reduced motion: sent at the end, the log jumps to the end (no smooth scroll, no frame between)', !smooth(tr) && between(tr) === 0 && settled(tr) && tr.atEnd && tr.inView && once(tr), JSON.stringify(tr).slice(0, 600));
 await c.cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-motion', value: 'no-preference' }] });
 await toBottom(150);
 const tu = await ev(SAMPLE('Then count the demo notes.'));
-check('sent while scrolled up: the log stays where you read, your band still ends the transcript', tu.out.every((x) => Math.abs(x.top - tu.from) <= 0.5) && tu.atEnd && once(tu), JSON.stringify(tu).slice(0, 600));
+check('sent while scrolled up: the log stays where you read, your band still ends the transcript', !smooth(tu) && !jumped(tu) && tu.out.every((x) => Math.abs(x.top - tu.from) <= 0.5) && tu.atEnd && once(tu), JSON.stringify(tu).slice(0, 600));
 await c.cdp('Emulation.setDeviceMetricsOverride', { width: 1280, height: 820, deviceScaleFactor: 2, mobile: false });
 
 // a queued message with a pasted image: the waiting band with its thumbnail

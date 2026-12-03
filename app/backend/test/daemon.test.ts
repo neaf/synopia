@@ -11,7 +11,7 @@ import { WebSocket } from 'ws';
 import { CodeHasher, IdleExit, UpdateCheck, codeHash, successorArgs } from '../src/daemon.ts';
 import { acquireLock, isLive, lockOwner, readDaemonInfo, writeDaemonInfo } from '../src/daemon-files.ts';
 import type { DaemonInfo } from '../src/daemon-files.ts';
-import { backendCopy, connectPage, own, scripted, shellDaemon, waitFor as until, watchDaemonJson } from './daemon-harness.ts';
+import { backendCopy, connectPage, own, scripted, shellDaemon, waitFor as until, watchDaemonJson, START_MS } from './daemon-harness.ts';
 
 const tmp = () => mkdtempSync(join(tmpdir(), 'synopia-daemon-'));
 const MAIN = new URL('../src/main.ts', import.meta.url).pathname;
@@ -194,7 +194,8 @@ test('the new daemon gets the same flags and --after the old pid', () => {
   assert.deepEqual(successorArgs(['/x/main.ts', '--after', '5', '--dry-run', '--after=6'], 7), ['/x/main.ts', '--dry-run', '--after', '7']);
 });
 
-async function waitFor<T>(get: () => T | null | undefined, ms = 15_000): Promise<T> {
+// every wait here is on a daemon's start or what follows it: the harness's hang guard for a start
+async function waitFor<T>(get: () => T | null | undefined, ms = START_MS): Promise<T> {
   return until(get, ms);
 }
 
@@ -269,7 +270,7 @@ test('the daemon outlives a closed stdin and ends itself when idle', async () =>
   const dir = own(tmp());
   // The real SDK over an empty claude dir: nothing open, nothing running (the fixture script's cards would hold it).
   const d = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, '--claude-dir', tmp(), '--exit-idle-ms', '800'], { stdio: ['pipe', 'ignore', 'ignore'] });
-  const guard = setTimeout(() => d.kill('SIGKILL'), 15_000);
+  const guard = setTimeout(() => d.kill('SIGKILL'), START_MS);
   d.stdin!.end();
   await waitFor(() => readDaemonInfo(dir));
   const started = Date.now();
@@ -317,8 +318,10 @@ test('POST /api/restart hands over to a new daemon on the same state folder, thr
   // The real SDK over an empty claude dir: nothing runs. Its stdout and stderr are daemon.log,
   // as the shell starts it. The new daemon is detached: killed below.
   const log = openSync(join(dir, 'daemon.log'), 'a');
-  const d = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, '--claude-dir', tmp()], { stdio: ['ignore', log, log] });
+  // its wait for the new daemon is the harness's hang guard for a start, not the default 20 s a loaded machine can pass
+  const d = spawn(process.execPath, [...NODE_FLAGS, MAIN, '--state-dir', dir, '--claude-dir', tmp(), '--successor-ms', String(START_MS)], { stdio: ['ignore', log, log] });
   closeSync(log);
+  const exited = once(d, 'exit');
   const i = await waitFor(() => readDaemonInfo(dir));
   // A page's UI state, sent just before: still in memory (state.json writes are spaced), so the
   // old daemon must write it on the way out for the new one's hello to have it.
@@ -329,10 +332,10 @@ test('POST /api/restart hands over to a new daemon on the same state folder, thr
   const fresh = waitFor(() => { const r = readDaemonInfo(dir); return r && r.pid !== i.pid ? r : null; });
   const seen = watchDaemonJson(dir, fresh);
   assert.equal((await fetch(`http://127.0.0.1:${i.port}/api/restart?token=${i.token}`, { method: 'POST' })).status, 200);
-  const [code] = await once(d, 'exit');
+  const n = await fresh; // first: a new daemon that never came fails here, not in a wait for an exit that never comes
+  const [code] = await exited;
   assert.equal(code, 0);
   await closed;
-  const n = await fresh;
   try {
     const marked = (await seen).find((x) => x.handover);
     assert.ok(marked, 'the old daemon left daemon.json with a handover');

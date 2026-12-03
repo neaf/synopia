@@ -150,7 +150,8 @@ test('bang: its stop ends a stopped tree too (SIGCONT first), children that left
       await new Promise((r) => setTimeout(r, 20));
     }
     assert.ok(tree.length >= 5, 'the sh, the command, its sleep, node and node\'s own sleep');
-    for (const m of tree) process.kill(m.pid, 'SIGSTOP'); // the test's own processes
+    // the test's own processes; one the walk saw on its way out (the `mv`, a slow-starting node's helper) may be gone
+    for (const m of tree) try { process.kill(m.pid, 'SIGSTOP'); } catch (e) { if ((e as NodeJS.ErrnoException).code !== 'ESRCH') throw e; }
     bang.kill();
     const r = await done;
     await reaper.settled();
@@ -199,7 +200,8 @@ test('bang: runs in a terminal: stdin and stdout are TTYs, stderr apart, a typed
   assert.equal(terms.input(ID, 'late'), false, 'nothing to type into once it ended');
   const raw = terms.get(ID)!.snapshot();
   assert.equal(raw.live, false);
-  assert.match(raw.data, /tty0\r\ntty1\r\n/, 'the terminal gets the raw stream, CRLF and all');
+  // each line on its own: stderr comes on its own pipe, so its red line can land between them
+  assert.ok(/tty0\r\n/.test(raw.data) && /tty1\r\n/.test(raw.data), 'the terminal gets the raw stream, CRLF and all');
   assert.match(raw.data, /\x1b\[31merr\r\n\x1b\[39m/, 'stderr in red, its line ends as the terminal\'s');
 });
 

@@ -10,7 +10,7 @@ import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { once } from 'node:events';
-import { startDaemon, api, scripted, shellDaemon, tmp, waitFor, watchDaemonJson } from './daemon-harness.ts';
+import { startDaemon, api, scripted, shellDaemon, tmp, waitFor, watchDaemonJson, START_MS } from './daemon-harness.ts';
 import { readDaemonInfo } from '../src/daemon-files.ts';
 
 const isInt = (v: unknown) => typeof v === 'number' && Number.isInteger(v);
@@ -49,11 +49,12 @@ function shellFields(raw: Record<string, unknown>) {
 }
 
 test('shell contract: a handover leaves daemon.json with `handover` {reason, successor} until the new daemon writes its own', async (t) => {
-  // as the shell starts it (daemon.log as stdout and stderr); nothing runs, so a restart goes at once
-  const d = await shellDaemon(['--claude-dir', tmp('claude')]);
+  // as the shell starts it (daemon.log as stdout and stderr); nothing runs, so a restart goes at once. The new
+  // daemon's start is waited on, not timed: its wait is the harness's hang guard, not the default 20 s
+  const d = await shellDaemon(['--claude-dir', tmp('claude'), '--successor-ms', String(START_MS)]);
   let next: number | undefined;
   t.after(async () => { if (next) try { process.kill(next, 'SIGKILL'); } catch { /* gone */ } await d.stop(); });
-  const fresh = waitFor(() => { const r = readDaemonInfo(d.stateDir); return r && r.pid !== d.info.pid ? r : null; }, 20_000, 'the new daemon.json');
+  const fresh = waitFor(() => { const r = readDaemonInfo(d.stateDir); return r && r.pid !== d.info.pid ? r : null; }, START_MS, 'the new daemon.json');
   const seen = watchDaemonJson(d.stateDir, fresh);
   assert.equal((await api(d.info, 'restart', { method: 'POST' })).status, 200);
   const n = await fresh;

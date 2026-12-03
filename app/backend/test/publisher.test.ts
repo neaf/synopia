@@ -9,7 +9,7 @@ import type { PublisherOptions } from '../src/publisher.ts';
 import type { Client } from '../src/server.ts';
 import { Sessions } from '../src/sessions.ts';
 import { openStore } from '../src/store.ts';
-import { emit, fakeQuery } from './support/fake-query.ts';
+import { emit, fakeQuery, until } from './support/fake-query.ts';
 
 const CLAUDE = path.join(import.meta.dirname, 'fixtures', 'claude');
 const HOME = '/Users/fixture';
@@ -884,7 +884,7 @@ test("a shell's and a monitor's view (R7.2): its output as one reset, then what 
   fs.appendFileSync(out, 'GET / 200\n');
   fs.appendFileSync(file, you(9));
   await transcripts.poll();
-  await new Promise((r) => setTimeout(r, 30));
+  await until(() => c.got.some((m) => m.t === 'output'), 10_000, 'the output that came'); // a read the poll starts
   assert.deepEqual(c.take('output').map((m) => [m.text, m.from, m.to, m.reset ?? false]), [['GET / 200\n', 13, 23, false]]);
   assert.equal(c.take('items').length, 0, 'no main items in a shell view');
   // a long output: the last window in whole lines, the part before it on asking, and from where the page's began after a reload
@@ -911,7 +911,7 @@ test("a shell's and a monitor's view (R7.2): its output as one reset, then what 
   assert.deepEqual(c.take('output').map((m) => [m.text, m.from, m.to, m.total, m.reset]), [['step 1 of 2', 0, 1, 1, true]]);
   fs.appendFileSync(file, event(11, 'step 2 of 2\nbuilt'));
   await transcripts.poll();
-  await new Promise((r) => setTimeout(r, 30));
+  await until(() => c.got.some((m) => m.t === 'output'), 10_000, 'the monitor\'s event');
   assert.deepEqual(c.take('output').map((m) => [m.text, m.from, m.to]), [['step 2 of 2\nbuilt', 1, 2]]);
   // back to the main conversation: items again, no output
   publisher.view(c, id, null);
