@@ -10,7 +10,8 @@
 // - Synopia's in-process tool server for its sessions (agent-tools.ts defines the tools).
 // - The MCP control calls (mcpServerStatus, reconnectMcpServer, toggleMcpServer) of a process or of an
 //   idle probe, and the path of the bundled CLI that mcp.ts runs `claude mcp login|logout` with.
-// - A folder's `awsAuthRefresh` setting (resolveSettings), creds.ts's first guess at its refresh command.
+// - The user's `awsAuthRefresh` setting (resolveSettings, read from the home folder), creds.ts's first guess at
+//   the machine's refresh command (2026-12-03).
 // `query` and `listSessions` are injectable as one Sdk pair: tests pass a fake, dev a script.
 import { query as sdkQuery, listSessions as sdkListSessions, createSdkMcpServer, tool as sdkTool, resolveSettings } from '@anthropic-ai/claude-agent-sdk';
 import type {
@@ -644,7 +645,7 @@ export function bundledCli(): string | null {
   }
 }
 
-// ---------- a folder's awsAuthRefresh ----------
+// ---------- the awsAuthRefresh setting ----------
 
 // The `awsAuthRefresh` the CLI would read in `cwd` from the user, project and local settings files only
 // (resolveSettings, the CLI's own merge; `sources` low to high, so the last that sets it wins), or ''.

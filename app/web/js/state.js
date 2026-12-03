@@ -17,12 +17,12 @@ export let mounted = null;
 export function setMounted(key) { mounted = key || null; }
 /* the 1 s ticker's time (main.js), so every live time in one render agrees */
 export let nowish = Date.now();
-/* The credential refresh of each folder (creds.ts, R8.2, 2026-11-26): the backend owns it, this is the last
-   `creds` frame per folder, whole, naming the sessions it is for. creds-line.js draws it. */
-const credsByRoot = new Map();
-export function applyCreds(m) { if (m.phase === "idle" || !m.sids.length) credsByRoot.delete(m.root); else credsByRoot.set(m.root, m); }
-export const credsOf = sid => [...credsByRoot.values()].find(f => f.sids.includes(sid)) || null;
-export const credsAll = () => [...credsByRoot.values()].map(f => ({ ...f, sids: [...f.sids] }));
+/* The machine's one credential refresh (creds.ts, R8.2, 2026-11-26; one for the machine since 2026-12-03): the
+   backend owns it, this is its last `creds` frame, whole, naming the sessions it is for. creds-line.js draws it. */
+let creds = null;
+export function applyCreds(m) { creds = m.phase === "idle" || !m.sids.length ? null : m; }
+export const credsOf = sid => creds && creds.sids.includes(sid) ? creds : null;
+export const credsAll = () => creds ? [{ ...creds, sids: [...creds.sids] }] : [];
 export function tick(now) { nowish = now; }
 /* memory pressure (resources.ts, 2026-11-30): the last `memory` frame; mem-line.js draws it */
 export const memory = { low: false, total: 0, sid: null, bytes: null };

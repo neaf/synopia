@@ -40,6 +40,18 @@ test('the reviewed marks an open-items build kept in `items` come back as review
   assert.equal('items' in JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8')), false);
 });
 
+test('the per-folder refresh commands of before 2026-12-03 leave the last saved one as the machine\'s; `refresh` is not written', () => {
+  const dir = tmp();
+  writeFileSync(join(dir, 'state.json'), JSON.stringify({ version: 1, refresh: { '/work/alpha': 'bin/aws-login', '/work/beta': ' /work/beta/bin/sso ', '/work/gamma': ' ' } }));
+  const s = openStore(dir);
+  assert.equal(s.state.refreshCommand, '/work/beta/bin/sso');
+  s.changed();
+  s.flush();
+  const written = JSON.parse(readFileSync(join(dir, 'state.json'), 'utf8'));
+  assert.deepEqual(['refresh' in written, written.refreshCommand], [false, '/work/beta/bin/sso']);
+  assert.equal(openStore(tmp()).state.refreshCommand, '', 'none by default');
+});
+
 test('an older newSessionCwd setting loads and is dropped (R3.3: New session asks)', () => {
   const dir = tmp();
   writeFileSync(join(dir, 'state.json'), JSON.stringify({ version: 1, settings: { newSessionCwd: '~/work', writerModel: 'haiku' } }));

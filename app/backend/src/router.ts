@@ -44,7 +44,7 @@ export type RouterOptions = {
   publisher: Publisher;
   menus: Menus;
   mcp?: Mcp; // /mcp (R5.15)
-  creds?: Creds; // the credential refresh of a session's folder (2026-11-26)
+  creds?: Creds; // the machine's credential refresh (2026-11-26; one for the machine since 2026-12-03)
   terms?: Terms; // the terminals of the runs Synopia holds a pty for (2026-11-27)
   detached?: Detached; // the processes Claude left running past its Bash calls (2026-11-30)
   store: Store;
@@ -266,8 +266,8 @@ export class Router {
       mcpAction: (_client, m) => this.act(m.sid, (s) => this.o.mcp?.act(mcpTarget(s), m.name as string, m.action as McpAction | 'cancel') ?? { ok: false, error: 'MCP servers can\'t be managed here.' }),
       moveGroup: (_client, m) => sessions.layout.moveGroup(m.group as string, str(m.before) ?? undefined),
       renameGroup: (_client, m) => sessions.layout.renameGroup(m.group as string, m.name as string),
-      // the credential refresh of the session's folder (creds.ts)
-      credsSave: (_client, m) => this.act(m.sid, (s) => this.o.creds?.save(s.id, s.cwd, m.command as string) ?? NO_CREDS),
+      // the machine's credential refresh (creds.ts, one command since 2026-12-03)
+      credsSave: (_client, m) => this.act(m.sid, (s) => this.o.creds?.save(s.id, m.command as string) ?? NO_CREDS),
       credsCancel: (_client, m) => this.act(m.sid, (s) => this.o.creds?.cancel(s.id) ?? NO_CREDS),
       // the rules card (FR-HAR-06): your choice for one conflict
       harness: (_client, m) => m.act !== 'decide' ? { ok: false, error: UNREADABLE }

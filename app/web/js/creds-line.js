@@ -1,10 +1,10 @@
 /* The credential refresh line in the dock (requirements R8.2, 2026-11-26): what a session shows while its model
-   sign-in expired. The backend owns it (creds.ts): one `creds` frame per folder, whole, naming the sessions it
-   is for (state.js keeps the last one). While the folder's refresh command runs it is a run like any other
+   sign-in expired. The backend owns it (creds.ts): one `creds` frame for the machine (2026-12-03), whole, naming
+   the sessions it is for (state.js keeps the last one). While the refresh command runs it is a run like any other
    (runs.js): one line about the sign-in ("Refreshing credentials…", or "Needs you, sign-in expired" while it
    waits for input), with the run's preview under it; the preview opens its shell view, where its whole output,
    its input and its stop are (bg-view.js). Otherwise "Needs you, sign-in expired" with why, and the command on
-   one editable line with Save: Save stores it for the folder and runs it now; saved empty it is cleared. The
+   one editable line with Save: Save sets the machine's one command and runs it now; saved empty it is cleared. The
    field keeps what you typed and its focus when the line is drawn again (card.js keepFields). */
 import { act } from "./connection.js";
 import { esc } from "./format.js";
@@ -21,7 +21,7 @@ export function credsHTML(s) {
   const f = credsOf(s.id), st = s.state;
   if (f?.phase === "running" || st.status === "refreshing") {
     const waits = !!f?.waiting, r = f ? credsRun(f) : null;
-    return `<div class="status creds" data-state="${waits ? "red" : "green"}"><b>${waits ? `${ind("pause")} Needs you, sign-in expired` : `${ind("work")} Refreshing credentials…`}</b><span>Synopia runs the folder's refresh command; Claude retries when it ends.</span>
+    return `<div class="status creds" data-state="${waits ? "red" : "green"}"><b>${waits ? `${ind("pause")} Needs you, sign-in expired` : `${ind("work")} Refreshing credentials…`}</b><span>Synopia runs the refresh command; Claude retries when it ends.</span>
       ${r ? credsRunHTML(r, `creds:${f.root}`) : ""}</div>`;
   }
   const why = f?.error || sentence(st.detail?.error);

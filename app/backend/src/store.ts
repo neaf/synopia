@@ -63,9 +63,9 @@ export type State = {
   // waiting: the writer's answer that the user waits on something running (writer.ts, R8.2, 2026-11-30)
   written: Record<string, { title?: string; now?: string; waiting?: boolean; at: number; history?: { title: string; at: number }[] }>;
   settings: Settings;
-  // The credential refresh command of each folder (creds.ts, 2026-11-26), keyed by its absolute path (the
-  // session's git root, else its folder). creds.ts is its one owner.
-  refresh: Record<string, string>;
+  // The machine's one credential refresh command (creds.ts, 2026-12-03), '' with none. creds.ts is its one owner.
+  // Until 2026-12-03 it was one per folder, `refresh` keyed by the session's git root; that key is read once.
+  refreshCommand: string;
   harness: HarnessState;
   // The page's UI state, restored after a reload, a crash or a quit (ui-state.ts).
   ui: UiState;
@@ -86,7 +86,7 @@ export function defaultState(): State {
     ended: {},
     endedFailed: {},
     settings: { writerModel: 'haiku', assessModel: 'sonnet' },
-    refresh: {},
+    refreshCommand: '',
     harness: { assessed: {}, decisions: {} },
     ui: { sessions: {} },
   };
@@ -166,7 +166,10 @@ export function normalize(raw: unknown): State {
   s.plans = newest(entries(raw.plans, (v) => (typeof v === 'string' ? v : undefined)), PLANS_MAX);
   s.status = entries(raw.status, (v) => (isObj(v) && typeof v.status === 'string' && isNum(v.at) ? { status: v.status, at: v.at } : undefined));
   s.ended = entries(raw.ended, (v) => (isNum(v) ? v : undefined));
-  s.refresh = entries(raw.refresh, (v) => (typeof v === 'string' && v.trim() ? v : undefined));
+  // The per-folder commands of before 2026-12-03: the last one written (the most recently saved new folder)
+  // becomes the machine's, the rest are dropped; `refresh` is not written again.
+  const old = Object.values(entries(raw.refresh, (v) => (typeof v === 'string' && v.trim() ? v.trim() : undefined)));
+  s.refreshCommand = typeof raw.refreshCommand === 'string' ? raw.refreshCommand.trim() : old.at(-1) ?? '';
   s.endedFailed = entries(raw.endedFailed, (v) => (typeof v === 'boolean' ? v : undefined));
   s.written = entries(raw.written, (v) => {
     if (!isObj(v) || !isNum(v.at)) return undefined;
