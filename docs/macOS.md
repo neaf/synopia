@@ -108,6 +108,11 @@ The backend can't read the kernel's memory-pressure events or the thermal state 
 - Workaround: `detached.ts` climbs from each marked process to the job's top through marked processes and ones with no environment shown, stopping at launchd's child; through this daemon, or a process that shows an environment without the mark (the app, a terminal), it is no job. A job ends when its pid's start is gone, not when its marked children are, so a shell loop between two commands keeps running. A job that runs only shell builtins, with no marked process in it, isn't found.
 - Code: `detached.ts` `rootOf`. Test: `detached.test.ts` "only top-level detached jobs".
 
+### Tests never carry a session's mark
+
+- Symptom (2026-12-03): process trees from `reap.test.ts`, stopped (state T), adopted by launchd and alive 20 hours later, showed as two detached runs of a real session: the check had run inside an agent of that session and inherited its `SYNOPIA_SESSION`.
+- Fix: `app/check.sh`, `cdp/run.sh` and `npm test` drop `SYNOPIA_SESSION`, and `test/support/procs.ts` deletes it on import. Every test that starts a process tree owns it there (`own`, by pid and start) and ends it in a `finally` and its file's `after`: SIGCONT, then SIGKILL, to the owned processes and what runs under them. `check.sh` tags the run (`SYNOPIA_TEST_RUN=<its pid>`) and lists owned processes in a ledger (`SYNOPIA_TEST_LEDGER`); the guard `test/end/leaks.test.ts` runs after the suite, finds any still alive by either, ends them and fails. Inside the Bash tool's sandbox `ps -E` shows no environment, so there only the ledger counts.
+
 ### lsof types for descriptor 1
 
 | `t` | `n` | `stdoutOf` gives |

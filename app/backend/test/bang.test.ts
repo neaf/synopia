@@ -18,6 +18,7 @@ import { Publisher } from '../src/publisher.ts';
 import { Sessions } from '../src/sessions.ts';
 import { openStore } from '../src/store.ts';
 import { emit, fakeQuery } from './support/fake-query.ts';
+import { own, endOwned } from './support/procs.ts';
 import type { Client } from '../src/server.ts';
 import type { SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 
@@ -139,16 +140,25 @@ test('bang: its stop ends a stopped tree too (SIGCONT first), children that left
   });
   await waitUntil(() => fs.existsSync(path.join(dir, 'ready')), 'the tree to start');
   const group = (bang as unknown as { pty: { group(): number | null } }).pty.group() as number;
-  let tree: { pid: number }[] = [];
-  const t1 = Date.now() + 10_000;
-  while (Date.now() < t1 && (tree = await reaper.take(group)).length < 5) await new Promise((r) => setTimeout(r, 20));
-  assert.ok(tree.length >= 5, 'the sh, the command, its sleep, node and node\'s own sleep');
-  for (const m of tree) process.kill(m.pid, 'SIGSTOP'); // the test's own processes
-  bang.kill();
-  const r = await done;
-  await reaper.settled();
-  assert.equal(r.interrupted, true);
-  for (const m of tree) assert.ok(gone(m.pid), `pid ${m.pid} is gone`);
+  try {
+    let tree: { pid: number }[] = [];
+    const t1 = Date.now() + 10_000;
+    while (Date.now() < t1) {
+      const t = await reaper.take(group);
+      own(t); // so the test's end finds node's detached sleep after node is gone
+      if ((tree = t).length >= 5) break;
+      await new Promise((r) => setTimeout(r, 20));
+    }
+    assert.ok(tree.length >= 5, 'the sh, the command, its sleep, node and node\'s own sleep');
+    for (const m of tree) process.kill(m.pid, 'SIGSTOP'); // the test's own processes
+    bang.kill();
+    const r = await done;
+    await reaper.settled();
+    assert.equal(r.interrupted, true);
+    for (const m of tree) assert.ok(gone(m.pid), `pid ${m.pid} is gone`);
+  } finally {
+    await endOwned(); // on a failure too: a stopped process never ends by itself
+  }
 });
 
 test('bang: the cap counts code points, never splits a pair, and the cut line names the cap', async () => {

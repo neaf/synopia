@@ -45,6 +45,8 @@
 # (a port it picks), so runs in parallel and the app you have open never meet; both stop on exit, Ctrl-C
 # included. Prints "N/M pass" and the failures; exits nonzero on a failure.
 set -uo pipefail
+# never a Synopia session's mark on a check's processes: run from inside one, they'd show as its detached runs
+unset SYNOPIA_SESSION
 here="$(cd "$(dirname "$0")" && pwd)"
 SUITES=(dnd gap grouporder keys menu states earlier csp files steps preview tween images rail motion extcard restore background dark close titles queued bang viewswitch folders tables copy scroll stream agenttools sendnow mcp creds find harness schedule detached resources memory)
 name="${1:-}"

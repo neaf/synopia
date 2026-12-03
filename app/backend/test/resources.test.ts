@@ -11,6 +11,7 @@ import { footprints, parseFootprint, setBackground } from '../src/macos.ts';
 import type { Row } from '../src/macos.ts';
 import { Resources, hostOf, shown } from '../src/resources.ts';
 import type { MemoryFrame } from '../src/resources.ts';
+import { ownPid, endOwned } from './support/procs.ts';
 
 const tmp = () => fs.mkdtempSync(path.join(os.tmpdir(), 'synopia-res-'));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -61,6 +62,7 @@ test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a ch
   const sh = spawn('/bin/sh', ['-c', `read _; sleep 30 & echo $! > '${kid}'; wait`], { stdio: ['pipe', 'ignore', 'ignore'] });
   const p = sh.pid as number;
   try {
+    await ownPid(p);
     const before = pri(p);
     assert.equal(await bg(p, true), true);
     assert.equal(await bg(p, true), true, 'again: still fine');
@@ -78,9 +80,8 @@ test('taskpolicy -b/-B on processes this test started: per pid, idempotent, a ch
     assert.equal(await bg(k, false), true);
     assert.equal(pri(k), before, 'each pid needs its own call');
     assert.equal(await bg(999_999, true), false, 'a gone pid: exit 70');
-    try { process.kill(k, 'SIGKILL'); } catch { /* gone */ }
   } finally {
-    sh.kill('SIGKILL');
+    await endOwned(); // the shell and its sleep, on a failure too
   }
 });
 

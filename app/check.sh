@@ -10,17 +10,28 @@ case "${1:-}" in --page) page=1 ;; "") ;; *) echo "usage: app/check.sh [--page]"
 app="$(cd "$(dirname "$0")" && pwd)"
 failed=0
 out="$(mktemp "${TMPDIR:-/tmp}/synopia-check.XXXXXX")"
-trap 'rm -f "$out"' EXIT
+ledger="$(mktemp "${TMPDIR:-/tmp}/synopia-check-pids.XXXXXX")"
+trap 'rm -f "$out" "$ledger"' EXIT
+# Run from inside a Synopia session, nothing here may carry its mark: the session would show the tests'
+# processes as its detached runs (docs/macOS.md "Processes by an environment variable"). Everything started
+# is tagged with this run instead, and the processes tests own are listed in the ledger, for the leak guard.
+unset SYNOPIA_SESSION
+export SYNOPIA_TEST_RUN=$$ SYNOPIA_TEST_LEDGER="$ledger"
 
-# Backend
-if node --experimental-strip-types --disable-warning=ExperimentalWarning \
-    --test --test-reporter=tap "$app"/backend/test/*.test.ts >"$out" 2>&1; then
-  echo "backend: pass ($(sed -n 's/^# pass //p' "$out" | tail -1) tests)"
+# Backend, then the leak guard (test/end): no process the suite started is still alive
+node --experimental-strip-types --disable-warning=ExperimentalWarning \
+  --test --test-reporter=tap "$app"/backend/test/*.test.ts >"$out" 2>&1; suite=$?
+guard="$(mktemp "${TMPDIR:-/tmp}/synopia-check-guard.XXXXXX")"
+node --experimental-strip-types --disable-warning=ExperimentalWarning \
+  --test --test-reporter=tap "$app"/backend/test/end/*.test.ts >"$guard" 2>&1; leaks=$?
+if [ $suite -eq 0 ] && [ $leaks -eq 0 ]; then
+  echo "backend: pass ($(sed -n 's/^# pass //p' "$out" | tail -1) tests, none left running)"
 else
   failed=1
-  echo "backend: fail ($(sed -n 's/^# fail //p' "$out" | tail -1) failing)"
-  grep -E '^ *not ok ' "$out" | sed -E 's/^( *)not ok [0-9]+ - /\1  /'
+  [ $suite -eq 0 ] || { echo "backend: fail ($(sed -n 's/^# fail //p' "$out" | tail -1) failing)"; grep -E '^ *not ok ' "$out" | sed -E 's/^( *)not ok [0-9]+ - /\1  /'; }
+  [ $leaks -eq 0 ] || { echo "backend: fail (processes left running, now ended)"; grep -E "^ *[+-] +'[0-9]+ " "$guard" | sed 's/^ */  /'; }
 fi
+rm -f "$guard"
 
 # Shell
 shopt -s nullglob

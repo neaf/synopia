@@ -16,6 +16,7 @@ import type { Proc, Row } from '../src/macos.ts';
 import { orphansIn, endOrphans } from '../src/orphans.ts';
 import { SessionProcess } from '../src/sdk.ts';
 import type { QueryFn, QueryLike } from '../src/sdk.ts';
+import { own, ownPid, endOwned } from './support/procs.ts';
 
 const START = 'Mon Nov 30 10:00:00 2026', LATER = 'Mon Nov 30 11:00:00 2026';
 const row = (pid: number, ppid: number, stat = 'S', start = START): Row => ({ pid, ppid, stat, start });
@@ -169,26 +170,32 @@ test('macOS: ps shows a stopped process as T; SIGTERM ends it at once without a 
   assert.deepEqual(parseRows('  589     1 Ss   Mon Nov 30 13:36:21 2026    \n 6003  589 T+   Mon Nov  2 07:01:02 2026\nnoise\n'),
     [{ pid: 589, ppid: 1, stat: 'Ss', start: 'Mon Nov 30 13:36:21 2026' }, { pid: 6003, ppid: 589, stat: 'T+', start: 'Mon Nov  2 07:01:02 2026' }]);
   const stopped = async (pid: number) => (await procRows())?.find((r) => r.pid === pid)?.stat.startsWith('T') ?? false;
-  // the default action: the kernel ends a stopped process on SIGTERM
-  const plain = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
-  const plainExit = new Promise<string | null>((r) => plain.once('exit', (_code, sig) => r(sig)));
-  process.kill(plain.pid as number, 'SIGSTOP');
-  await until(() => stopped(plain.pid as number), 'state T');
-  process.kill(plain.pid as number, 'SIGTERM');
-  assert.equal(await plainExit, 'SIGTERM', 'no SIGCONT needed');
-  // a handler (Claude Code, node, a shell's trap) runs only once the process is continued
-  const dir = tmp();
-  const handled = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => process.exit(7)); require('fs').writeFileSync('ready', ''); setInterval(() => {}, 1e6)`], { cwd: dir, stdio: 'ignore' });
-  const handledExit = new Promise<number | null>((r) => handled.once('exit', (code) => r(code)));
-  const pid = handled.pid as number;
-  await until(() => fs.existsSync(path.join(dir, 'ready')), 'its handler');
-  process.kill(pid, 'SIGSTOP');
-  await until(() => stopped(pid), 'state T');
-  process.kill(pid, 'SIGTERM');
-  await new Promise((r) => setTimeout(r, 300));
-  assert.ok(alive(pid) && await stopped(pid), 'still there and stopped 300 ms after SIGTERM');
-  process.kill(pid, 'SIGCONT');
-  assert.equal(await handledExit, 7, 'its handler ran once continued');
+  try {
+    // the default action: the kernel ends a stopped process on SIGTERM
+    const plain = spawn('/bin/sleep', ['30'], { stdio: 'ignore' });
+    const plainExit = new Promise<string | null>((r) => plain.once('exit', (_code, sig) => r(sig)));
+    await ownPid(plain.pid);
+    process.kill(plain.pid as number, 'SIGSTOP');
+    await until(() => stopped(plain.pid as number), 'state T');
+    process.kill(plain.pid as number, 'SIGTERM');
+    assert.equal(await plainExit, 'SIGTERM', 'no SIGCONT needed');
+    // a handler (Claude Code, node, a shell's trap) runs only once the process is continued
+    const dir = tmp();
+    const handled = spawn(process.execPath, ['-e', `process.on('SIGTERM', () => process.exit(7)); require('fs').writeFileSync('ready', ''); setInterval(() => {}, 1e6)`], { cwd: dir, stdio: 'ignore' });
+    const handledExit = new Promise<number | null>((r) => handled.once('exit', (code) => r(code)));
+    const pid = handled.pid as number;
+    await ownPid(pid);
+    await until(() => fs.existsSync(path.join(dir, 'ready')), 'its handler');
+    process.kill(pid, 'SIGSTOP');
+    await until(() => stopped(pid), 'state T');
+    process.kill(pid, 'SIGTERM');
+    await new Promise((r) => setTimeout(r, 300));
+    assert.ok(alive(pid) && await stopped(pid), 'still there and stopped 300 ms after SIGTERM');
+    process.kill(pid, 'SIGCONT');
+    assert.equal(await handledExit, 7, 'its handler ran once continued');
+  } finally {
+    await endOwned(); // on a failure too: a stopped process never ends by itself
+  }
 });
 
 // A pretend Claude Code for SessionProcess: the documented spawnClaudeCodeProcess runs it, as the SDK would
@@ -216,7 +223,8 @@ const events = { onMessage: () => {}, onExit: () => {}, canUseTool: async () => 
 
 async function stoppedTree(root: number, reaper: Reaper): Promise<Member[]> {
   let tree: Member[] = [];
-  await until(async () => (tree = await reaper.take(root)).length >= 7, 'the whole tree: sh, node, its sh and two sleeps, a sleep, cat');
+  // each look owns what it saw, so the test's end finds the detached sh's tree after node is gone
+  await until(async () => { tree = await reaper.take(root); own(tree); return tree.length >= 7; }, 'the whole tree: sh, node, its sh and two sleeps, a sleep, cat');
   for (const m of tree) process.kill(m.pid, 'SIGSTOP'); // the test's own processes
   await until(async () => (await reaper.take(root)).every((m) => m.stat.startsWith('T')), 'all of it stopped');
   return tree;
@@ -226,24 +234,32 @@ test('real: a session\'s stopped process tree ends with the session (close), not
   const reaper = new Reaper({}, 3000);
   const pids: number[] = [];
   const p = new SessionProcess({ cwd: tmp() }, events, cliQuery(tmp(), pids), reaper);
-  await until(() => pids.length > 0, 'the spawn');
-  const tree = await stoppedTree(pids[0], reaper);
-  const t0 = Date.now();
-  const r = await p.close();
-  await reaper.settled();
-  assert.ok(r && r.n === tree.length && r.continued === tree.length, 'every member was stopped and continued');
-  assert.ok(Date.now() - t0 < 2500, 'SIGTERM after SIGCONT ended them, no SIGKILL grace');
-  for (const m of tree) assert.ok(await gone(m.pid), `pid ${m.pid} is gone`);
+  try {
+    await until(() => pids.length > 0, 'the spawn');
+    const tree = await stoppedTree(pids[0], reaper);
+    const t0 = Date.now();
+    const r = await p.close();
+    await reaper.settled();
+    assert.ok(r && r.n === tree.length && r.continued === tree.length, 'every member was stopped and continued');
+    assert.ok(Date.now() - t0 < 2500, 'SIGTERM after SIGCONT ended them, no SIGKILL grace');
+    for (const m of tree) assert.ok(await gone(m.pid), `pid ${m.pid} is gone`);
+  } finally {
+    await endOwned();
+  }
 });
 
 test('real: the idle end continues a stopped tree, and what the CLI leaves behind ends once it exits', async () => {
   const reaper = new Reaper({}, 3000);
   const pids: number[] = [];
   const p = new SessionProcess({ cwd: tmp() }, events, cliQuery(tmp(), pids), reaper);
-  await until(() => pids.length > 0, 'the spawn');
-  const tree = await stoppedTree(pids[0], reaper);
-  p.end(); // its stdin closes: the pretend CLI ends on its own once continued, leaving its children to launchd
-  await until(() => !alive(pids[0]), 'the CLI to exit');
-  await reaper.settled();
-  for (const m of tree) assert.ok(await gone(m.pid), `pid ${m.pid} is gone`);
+  try {
+    await until(() => pids.length > 0, 'the spawn');
+    const tree = await stoppedTree(pids[0], reaper);
+    p.end(); // its stdin closes: the pretend CLI ends on its own once continued, leaving its children to launchd
+    await until(() => !alive(pids[0]), 'the CLI to exit');
+    await reaper.settled();
+    for (const m of tree) assert.ok(await gone(m.pid), `pid ${m.pid} is gone`);
+  } finally {
+    await endOwned();
+  }
 });
