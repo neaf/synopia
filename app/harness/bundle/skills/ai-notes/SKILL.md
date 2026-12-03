@@ -70,6 +70,8 @@ When the user asks for a handoff (`/handoff [notes]`, "hand this off", "continue
    - When the tool `mcp__synopia__start_session` is available (the session runs in Synopia), call it with `prompt: "Read .ai-notes/<area>/handoff-<slug>.md and follow it."` and a short `title`. Then say in one line what started.
    - Otherwise, end the reply with "Start it with:" and that prompt in a code block.
 
+To hand the work to another person on another machine (`/handoff --share`), follow the share mode of [handoff](../handoff/SKILL.md) instead of step 3.
+
 ## Orchestrator and subagents
 
 - A subagent's prompt follows [subagents.md](../harness-common/references/subagents.md) "Brief minimum". It points at the notes (`.ai-notes/README.md`, the area README, the relevant files) instead of retyping them, and states:
