@@ -425,7 +425,7 @@ export class Sessions {
     st.status[newId] = { status: s.status.status, at: s.status.at };
     rekeyUi(this.store, old, newId); // the page's state for it moves too (R3.9)
     this.store.changed();
-    this.transcripts.rekey(old, newId); // the reading starts again; the pages follow (publisher.ts)
+    this.transcripts.rekey(old, newId, why === 'reset'); // the reading starts again; the pages follow (publisher.ts)
     this.log('sessions.swap', { from: old, to: newId, why });
     const waits = this.idWaits.get(old);
     this.idWaits.delete(old);

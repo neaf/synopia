@@ -413,7 +413,7 @@ The conversation pane is one panel from the title down (2026-11-25, prototype/co
   - a blue badge
   - a "To review" group in Background work
   - "N to review" under the session in the sidebar
-- R10.2 It stays until the user clicks "Mark reviewed". Opening it doesn't count. The backend stores the marks (the last 1000; an older one goes, decided 2026-11-24). No custom per-type handling yet: a review item might be a PR, a file or anything else.
+- R10.2 It stays until the user clicks "Mark reviewed". Opening it doesn't count. The backend stores the marks (the last 1000; an older one goes, decided 2026-11-24). A `/clear` doesn't take them away: deliverables from before it stay to review and can be marked (2026-12-03, FR-REV-01). No custom per-type handling yet: a review item might be a PR, a file or anything else.
 
 ## 11. Visual system
 

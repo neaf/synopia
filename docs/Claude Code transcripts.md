@@ -32,6 +32,14 @@ Pid files under `~/.claude/sessions/` are in [Claude Code terminals](Claude%20Co
 - Workaround: the tailer resets (reads from 0, rebuilds state) on a shrink, an inode change or a rewrite in place. A same-size file with a new mtime whose first and last 4 KB are unchanged is a bare touch: nothing is read again. A file that grew is an append while the first 4 KB and the 4 KB before the old end are unchanged, else a rewrite. A rewrite in place that changes only the middle is missed.
 - Code: `tail.ts` `step`, `sigOf`, `resetState`; `transcript.ts` `reset` (a new `ReadState`). Test: `tail.test.ts` "a bare touch …", "a rewrite in place that grows resets …". Source: live run S3.
 
+### Clear
+
+`/clear` makes a new session id; it doesn't keep the old one.
+- The SDK says so: `conversation_reset {new_conversation_id, trigger: 'clear'}`, "Emitted by /clear, plan-mode exit, fresh-session, and onboarding flows. The surface should mount a fresh transcript under new_conversation_id" (`sdk.d.ts` `SDKConversationResetMessage`). `session.ts` rekeys the session on it (`sessions.ts` `rekey`, why `reset`).
+- The files (shape scan, 2026-12-03, 8 files): the new id gets its own `<new id>.jsonl`, with one `sessionId` throughout. Its first records are `mode`, `file-history-snapshot` or `attachment` lines, then the `/clear` command's user records (`<command-name>/clear</command-name>`, about record 4 to 8). The old `<old id>.jsonl` and its `<old id>/subagents/` folder stay as they were, and no record of the new file links to them reliably. So the new file has none of the old subagents.
+- Workaround: on a reset `Transcripts.rekey` carries the old reading's finished "For review: …" subagents, with their own conversations, into the new reading (`Transcript.carry`), so they stay in To review and can be marked until the session closes (FR-REV-01, 2026-12-03). A daemon restart reads the new id's file alone, so they are gone then.
+- Code: `transcripts.ts` `rekey`, `transcript.ts` `carry`. Test: `publisher.test.ts` "review: after a /clear …"; page check `rail`.
+
 ## Record types
 
 Every record has `type`. Most carry the common fields `parentUuid`, `isSidechain`, `userType`, `entrypoint` (`cli` for a terminal, `sdk-cli` for an SDK-driven CLI), `cwd`, `sessionId`, `version`, `gitBranch`, `uuid`, `timestamp`.

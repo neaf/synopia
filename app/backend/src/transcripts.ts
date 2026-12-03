@@ -60,6 +60,7 @@ type Reading = {
   id: string; path: string | null; cwd: string; t: Transcript;
   tailer: Tailer | null; watcher: SubagentWatcher | null; children: Map<string, Child>;
   reset: boolean; dirty: boolean;
+  carried?: Map<string, Transcript>; // a /clear's deliverables' own conversations, read before it (rekey)
   finding?: boolean; // poll's look for a new session's file is on its way
 };
 
@@ -125,13 +126,25 @@ export class Transcripts {
   }
 
   // The session's id changed (a new session's real id from system/init, or a conversation_reset):
-  // the reading starts again on the new id's file, from the start. The cwd stays.
-  rekey(oldId: string, newId: string): void {
+  // the reading starts again on the new id's file, from the start. The cwd stays. With `carry` (a /clear:
+  // the old file and its subagents stay behind, docs/Claude Code transcripts.md#clear), the finished
+  // "For review: …" subagents come along, with their conversations, until the session closes (FR-REV-01).
+  rekey(oldId: string, newId: string, carry = false): void {
     const s = this.live.get(oldId);
     if (!s || this.live.has(newId)) return;
     this.stopOne(s);
     this.live.delete(oldId);
     const next: Reading = { id: newId, path: null, cwd: s.cwd, t: this.transcript(newId), tailer: null, watcher: null, children: new Map(), reset: false, dirty: false };
+    if (carry) {
+      const kept = s.t.agents().filter((a) => a.review && a.finished);
+      next.t.carry(kept);
+      next.carried = new Map();
+      for (const a of kept) {
+        const sub = s.children.get(a.id)?.t ?? s.carried?.get(a.id);
+        if (sub) next.carried.set(a.id, sub);
+      }
+      if (kept.length) this.log('transcripts.carried', { from: oldId, to: newId, n: kept.length });
+    }
     this.live.set(newId, next);
     this.log('transcripts.rekey', { from: oldId, to: newId });
     const file = findTranscript(this.opts.claudeDir, newId);
@@ -164,7 +177,7 @@ export class Transcripts {
   get(sid: string, agent: string | null = null): Transcript | null {
     const s = this.live.get(sid);
     if (!s) return null;
-    return agent ? s.children.get(agent)?.t ?? null : s.t;
+    return agent ? s.children.get(agent)?.t ?? s.carried?.get(agent) ?? null : s.t;
   }
 
   pathOf(sid: string): string | null {

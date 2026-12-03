@@ -426,6 +426,9 @@ export class Transcript {
   private leftover = new Map<string, string>();
   // A subagent's conversation that is over by its main conversation's rule (setOver): a step with no result stopped.
   private over = false;
+  // The finished "For review: …" subagents of the conversation before a /clear, as they were then
+  // (Transcripts.rekey, FR-REV-01, 2026-12-03): the new id's file has none of them.
+  private carried = new Map<string, Agent>();
   private answerOf: (toolUseId: string) => string | undefined;
   private planOf: (toolUseId: string) => string | undefined;
   private titlesOf: () => WrittenTitle[] | undefined;
@@ -1598,9 +1601,19 @@ export class Transcript {
     return this.endedBefore((tid && r.byId.get(tid)?.ts) || a.sub?.firstTs);
   }
 
+  // Takes in the deliverables a /clear left behind (above); their parent stays only when it came too.
+  carry(list: Agent[]): void {
+    const ids = new Set(list.map((a) => a.id));
+    for (const a of list) {
+      if (this.agentMeta.has(a.id)) continue;
+      const { parent, ...rest } = a;
+      this.carried.set(a.id, parent && ids.has(parent) ? a : rest);
+    }
+  }
+
   getAgent(id: string): Agent | undefined {
     const a = this.agentMeta.get(id);
-    if (!a) return undefined;
+    if (!a) return this.carried.get(id);
     const meta = a.meta;
     const description = meta?.description ?? '';
     const running = this.agentRunning(id);
@@ -1631,7 +1644,8 @@ export class Transcript {
   }
 
   agents(): Agent[] {
-    return [...this.agentMeta.keys()].sort().map((id) => this.getAgent(id) as Agent);
+    const carried = [...this.carried.keys()].filter((id) => !this.agentMeta.has(id));
+    return [...this.agentMeta.keys(), ...carried].sort().map((id) => this.getAgent(id) as Agent);
   }
 }
 // `<session>.jsonl` -> `<session>/`, the folder that holds `subagents/`.

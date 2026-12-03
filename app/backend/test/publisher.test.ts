@@ -232,6 +232,48 @@ test('review: a finished "For review: …" subagent is sent with review until ma
   transcripts.stop(); publisher.stop();
 });
 
+// An invented /clear (docs/Claude Code transcripts.md#clear): the old id's file and its subagents stay
+// behind; the new id's file starts with the /clear command and holds none of them.
+test('review: after a /clear the deliverables from before it stay to review and can be marked (FR-REV-01, 2026-12-03)', () => {
+  const old = 'cccccccc-0000-4000-8000-0000000000c1', next = 'cccccccc-0000-4000-8000-0000000000c2';
+  const agentStep = (n: number, description: string) => line({
+    type: 'assistant', uuid: `a${n}`, timestamp: `2026-11-20T10:00:0${n}.000Z`,
+    message: { id: `msg_${n}`, role: 'assistant', content: [{ type: 'tool_use', id: `toolu_ag${n}`, name: 'Agent', input: { description, prompt: 'made-up', run_in_background: true } }] },
+  });
+  const dir = tempSession(old, you(1) + agentStep(2, 'For review: Write the changelog') + agentStep(3, 'Look around'));
+  const subs = path.join(dir, 'projects', '-tmp-x', old, 'subagents');
+  fs.mkdirSync(subs, { recursive: true });
+  for (const [aid, n, description] of [['cccc0002', 2, 'For review: Write the changelog'], ['cccc0003', 3, 'Look around']] as const) {
+    fs.writeFileSync(path.join(subs, `agent-${aid}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description, toolUseId: `toolu_ag${n}`, spawnDepth: 1, finished: true }));
+    fs.writeFileSync(path.join(subs, `agent-${aid}.jsonl`), line({ type: 'user', uuid: `${aid}-u1`, timestamp: '2026-11-20T10:00:04.000Z', isSidechain: true, agentId: aid, sessionId: old, message: { role: 'user', content: 'Do the made-up thing.' } })
+      + line({ type: 'assistant', uuid: `${aid}-a1`, timestamp: '2026-11-20T10:00:05.000Z', isSidechain: true, agentId: aid, sessionId: old, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }));
+  }
+  fs.writeFileSync(path.join(dir, 'projects', '-tmp-x', `${next}.jsonl`), line({ type: 'user', uuid: 'c1', timestamp: '2026-11-20T10:01:00.000Z', sessionId: next, message: { role: 'user', content: '<command-name>/clear</command-name>\n<command-message>clear</command-message>\n<command-args></command-args>' } }) + you(9));
+  const reviewed = new Set<string>();
+  const clients = new Set<Client>();
+  const { transcripts, publisher } = reading(dir, () => clients, { reviewed: (a) => reviewed.has(a) });
+  const c = client();
+  clients.add(c);
+  transcripts.open(old, { cwd: '/tmp/x' });
+  transcripts.poll();
+  type S = { id: string; agents: { id: string; review: boolean; finished: boolean }[]; state: { review: number } };
+  const of = (sid: string) => (publisher.sessions() as S[]).find((s) => s.id === sid)!;
+  assert.deepEqual(of(old).agents.map((a) => [a.id, a.review]), [['cccc0002', true], ['cccc0003', false]]);
+  transcripts.rekey(old, next, true); // sessions.ts passes true for a conversation_reset
+  transcripts.poll();
+  assert.deepEqual(of(next).agents.map((a) => [a.id, a.review, a.finished]), [['cccc0002', true, true]], 'only the deliverable comes along');
+  assert.equal(of(next).state.review, 1);
+  assert.deepEqual(transcripts.get(next, 'cccc0002')?.items.map((i) => i.id), ['cccc0002-u1', 'cccc0002-a1:0'], 'its report still opens');
+  c.take();
+  reviewed.add('cccc0002');
+  publisher.reviewed('cccc0002');
+  assert.deepEqual(c.take('agents').map((m) => [m.sid, (m.upsert as { review: boolean }[])[0].review]), [[next, false]]);
+  assert.equal(of(next).state.review, 0, 'the mark keeps it hidden');
+  transcripts.rekey(next, 'cccccccc-0000-4000-8000-0000000000c3'); // a new session's real id, a fork: nothing carried
+  assert.deepEqual(of('cccccccc-0000-4000-8000-0000000000c3').agents, []);
+  transcripts.stop(); publisher.stop();
+});
+
 test('model: a new session with no choice shows settings.model, not the CLI default', () => {
   const clients = new Set<Client>();
   const { transcripts, publisher } = reading(CLAUDE, () => clients, { defaultModel: () => 'haiku' });

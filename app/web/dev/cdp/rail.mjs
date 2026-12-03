@@ -4,7 +4,9 @@
 // or monitor opened in the pane as a subagent is (R7.2): its header, its whole output, live, earlier output,
 // J/K, back to Main conversation, kept over a reload. Then "To review" cards (R7.1) on a made-up session: a click or
 // Enter goes to the subagent's report in Main conversation (earlier pages loaded, near the top, marked, kept over a
-// reload), "Mark reviewed" only marks, no report falls back to the subagent's view.
+// reload), "Mark reviewed" only marks, no report falls back to the subagent's view. Then a session cleared with /clear
+// (the SDK's conversation_reset): its cards from before it stay, one is marked and stays hidden over a reload, and a
+// refused mark says why in a toast (FR-REV-01).
 // usage: run.sh rail (or node rail.mjs <url> <state-dir>); writes rail-tree.png, rail-open.png, rail-shell-*.png
 //        node rail.mjs make <claude-dir> <tasks-dir>: the shells' made-up output files, named in the copied transcripts
 import fs from 'node:fs';
@@ -21,6 +23,8 @@ const wsc = (o) => wj({ ...o, isSidechain: true, agentId: WA });
 // a subagent left with work the CLI still lists, and one that ended without a word (2026-12-01, made up)
 const LO = '99999999-0000-4000-8000-000000000009', LA = 'eeee0001', NA = 'eeee0002';
 const lat = (n) => new Date(Date.UTC(2026, 10, 21, 9, 0, 0) + n * 60_000).toISOString();
+// a session cleared with /clear: its id before and after (made up)
+const CL = 'abababab-0000-4000-8000-00000000000a', CL2 = 'abababab-0000-4000-8000-00000000000b';
 if (process.argv[2] === 'make') {
   const [claude, tasks] = process.argv.slice(3);
   fs.mkdirSync(tasks, { recursive: true });
@@ -107,6 +111,22 @@ if (process.argv[2] === 'make') {
       + j({ type: 'assistant', uuid: `${id}-a1`, timestamp: at(3 + i), isSidechain: true, agentId: id, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }));
     fs.writeFileSync(path.join(sub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: `For review: ${d}`, toolUseId: tid, spawnDepth: 1, finished: true }));
   });
+  // a /clear after two deliverables finished (FR-REV-01, 2026-12-03): the scripted process sends the SDK's
+  // conversation_reset at its start, so the session goes on under CL2, which has no file yet
+  const csub = path.join(dir, CL, 'subagents'), cat = (n) => new Date(Date.UTC(2026, 10, 22, 9, 0, 0) + n * 5000).toISOString();
+  fs.mkdirSync(csub, { recursive: true });
+  const cagents = [['abab0001', 'toolu_cl1', 'Write the onboarding email'], ['abab0002', 'toolu_cl2', 'Draft the FAQ']];
+  fs.writeFileSync(path.join(dir, `${CL}.jsonl`), j({ type: 'user', uuid: 'cl-u1', timestamp: cat(0), message: { role: 'user', content: 'Write the onboarding pieces with two helpers.' } })
+    + cagents.map(([id, tid, d], i) => j({ type: 'assistant', uuid: `cl-a${i}`, timestamp: cat(1), message: { id: 'msg_cl-a', role: 'assistant', content: [{ type: 'tool_use', id: tid, name: 'Agent', input: { description: `For review: ${d}`, subagent_type: 'general-purpose', prompt: 'made-up', run_in_background: true } }] } })
+      + j({ type: 'user', uuid: `cl-r${i}`, timestamp: cat(2), toolUseResult: { status: 'async_launched', agentId: id, description: d, prompt: 'made-up', outputFile: '/tmp/o' }, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: tid, content: 'Async agent launched successfully.' }] } })).join(''));
+  cagents.forEach(([id, tid, d]) => {
+    fs.writeFileSync(path.join(csub, `agent-${id}.jsonl`), j({ type: 'user', uuid: `${id}-u1`, timestamp: cat(3), isSidechain: true, agentId: id, message: { role: 'user', content: `${d}.` } })
+      + j({ type: 'assistant', uuid: `${id}-a1`, timestamp: cat(4), isSidechain: true, agentId: id, message: { role: 'assistant', content: [{ type: 'text', text: 'Done.' }] } }));
+    fs.writeFileSync(path.join(csub, `agent-${id}.meta.json`), JSON.stringify({ agentType: 'general-purpose', description: `For review: ${d}`, toolUseId: tid, spawnDepth: 1, finished: true }));
+  });
+  const scriptFile = path.join(claude, 'sdk-script.json'), script = JSON.parse(fs.readFileSync(scriptFile, 'utf8'));
+  script.sessions[CL] = { start: true, steps: [{ message: { type: 'conversation_reset', new_conversation_id: CL2, trigger: 'clear' } }] };
+  fs.writeFileSync(scriptFile, JSON.stringify(script, null, 2));
   process.exit(0);
 }
 const [url, state, claude] = process.argv.slice(2);
@@ -394,6 +414,28 @@ for (const type of ['keyDown', 'keyUp']) await c.cdp('Input.dispatchKeyEvent', {
 await c.until(`__synopia.view() === null && ${settled} && !!document.querySelector('#log [data-key="report:cccc0001"].jump-mark')`, 8000);
 check('Enter on a focused card goes to its report', nearTop(await report('cccc0001')));
 await shot('rail-review-jump');
+// ---------- FR-REV-01 (2026-12-03): deliverables from before a /clear stay to review and can be marked ----------
+const cleared = () => ev(`JSON.stringify({ cur: __synopia.current(), rv: [...document.querySelectorAll('.rail .rv [data-reviewed]')].map((b) => b.dataset.reviewed),
+  toast: document.getElementById('toast').classList.contains('show') ? document.getElementById('toast').textContent : '' })`).then(JSON.parse);
+await ev(`document.querySelector('#groups .row[data-id^="abababab"]').click()`);
+await c.until(`(__synopia.current() || '').startsWith('abababab') && ${settled} && document.querySelectorAll('.rail .rv').length === 2`, 5000);
+r = await cleared();
+check('after a /clear the session goes on under its new id, both cards from before it still to review', r.cur === CL2 && JSON.stringify(r.rv) === '["abab0001","abab0002"]', JSON.stringify(r));
+await ev(`document.querySelector('.rail [data-reviewed="abab0001"]').click()`);
+await c.until(`document.querySelectorAll('.rail .rv').length === 1 && ${settled}`, 5000);
+r = await cleared();
+check('"Mark reviewed" on a card from before the /clear takes it away, with no toast', JSON.stringify(r.rv) === '["abab0002"]' && !r.toast, JSON.stringify(r));
+await sleep(800); // the UI state's patch goes
+check('the page reloads', await c.load(url));
+await c.until(`__synopia.current() === '${CL2}' && ${settled} && document.querySelectorAll('.rail .rv').length >= 1`, 8000);
+r = await cleared();
+check('after a reload the marked card stays hidden and the other stays to review', JSON.stringify(r.rv) === '["abab0002"]', JSON.stringify(r));
+// a refused mark says why (here a card whose subagent the backend doesn't have)
+await ev(`document.querySelector('.rail [data-reviewed="abab0002"]').dataset.reviewed = 'abab0009'`);
+await ev(`document.querySelector('.rail [data-reviewed="abab0009"]').click()`);
+await c.until(`${settled} && document.getElementById('toast').classList.contains('show')`, 5000);
+r = await cleared();
+check('a refused "Mark reviewed" shows its reason as a toast', /isn't in an open session/.test(r.toast), JSON.stringify(r));
 // ---------- a subagent waiting on its own background work: running, its shell under it, then Past after its report ----------
 await ev(`document.querySelector('#groups .row[data-id^="88888888"]').click()`);
 await c.until(`(__synopia.current() || '').startsWith('88888888') && ${settled} && !!document.querySelector('.rail .card[data-agent="${WA}"]')`, 5000);
