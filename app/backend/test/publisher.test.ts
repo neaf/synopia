@@ -903,6 +903,9 @@ test("a shell's and a monitor's view (R7.2): its output as one reset, then what 
   fs.rmSync(out);
   await publisher.view(c, id, null, null, 'toolu_sh');
   assert.equal(c.take('output')[0].lost, 'gone');
+  // a detached process with no terminal (its output to /dev/null): one empty reset, which the page's view waits for
+  await publisher.view(c, id, null, null, 'detached:toolu_q');
+  assert.deepEqual(c.take('output'), [{ t: 'output', sid: id, bg: 'detached:toolu_q', text: '', from: 0, to: 0, total: 0, reset: true }]);
   // a monitor: its events
   const event = (s: number, text: string) => line({ type: 'user', uuid: `ev${s}`, timestamp: ts(s), message: { role: 'user', content: `<task-notification>\n<task-id>bmon1</task-id>\n<summary>Monitor event: "Watch the build"</summary>\n<event>${text}</event>\n</task-notification>` } });
   fs.appendFileSync(file, event(10, 'step 1 of 2'));

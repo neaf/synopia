@@ -368,8 +368,12 @@ export class Publisher {
       sub.term = true;
       return this.outRun(client, sub, async () => ({ t: 'term', sid, bg, ...termFields(term.snapshot()), reset: true }));
     }
-    // a detached process whose stdout isn't a file (detached.ts): its view says where it goes, nothing to send
-    if (bg.startsWith('detached:')) { sub.term = true; return Promise.resolve(); }
+    // a detached process whose stdout isn't a file (detached.ts): its view says where it goes, so an empty reset,
+    // which the page's view waits for before it draws (ui-state.js holding); a terminal opened later sends `term` parts
+    if (bg.startsWith('detached:')) {
+      sub.term = true;
+      return this.outRun(client, sub, async () => this.outFrame(sub, { text: '', from: 0, to: 0, total: 0 }, { reset: true }));
+    }
     if (this.pubs.get(sid)?.shown?.bangOutput(bg)) {
       sub.own = '';
       return this.outRun(client, sub, async () => this.ownFrame(sub));
