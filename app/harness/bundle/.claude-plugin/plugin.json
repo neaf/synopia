@@ -1,6 +1,6 @@
 {
   "name": "harness",
-  "description": "The agent-harness skills and subagents as one Claude Code plugin. Run install.py --plugin first: it renders the agents into build/agents/.",
+  "description": "The agent-harness skills and subagents as one Claude Code plugin. Run install.py first: it renders the agents into build/agents/.",
   "agents": [
     "./build/agents/attack-plan-critic.md",
     "./build/agents/attack-plan-designer.md",

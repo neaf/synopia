@@ -56,7 +56,7 @@ async function skillsOf(dir: string): Promise<string[]> {
   return names.sort();
 }
 
-// plugin.json `agents`: paths relative to the plugin root, the files install.py --plugin renders
+// plugin.json `agents`: paths relative to the plugin root, the files every install.py run renders
 // into build/agents/. Each must be readable, or the render did not run.
 function manifestOf(manifest: string): { name?: unknown; agents?: unknown } {
   let parsed: unknown;

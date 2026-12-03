@@ -1,7 +1,8 @@
 #!/bin/bash
 # Pins agent-harness into app/harness/bundle/, the copy app/build.sh puts into the app (requirements
 # R3.17, FR-HAR-01). The plugin's agents are rendered files agent-harness keeps out of git, so the pin
-# is an export of one commit plus one `install.py --plugin` run inside that export, never in the checkout.
+# is an export of one commit plus one `install.py --claude 0 --opencode 0` run inside that export, never
+# in the checkout: with no host it renders only build/agents/.
 #   app/harness/pin.sh <agent-harness checkout> [<commit>]    (commit default: main)
 # Replaces app/harness/bundle/ (.claude-plugin/, skills/ without tests/, build/agents/,
 # instructions/global.md) and writes app/harness/PIN (the commit and its date). Prints one summary line.
@@ -22,8 +23,8 @@ export_dir="$tmp/export"
 mkdir "$export_dir"
 git -C "$src" archive "$sha" | tar -x -C "$export_dir"
 # -I: no user site or script folder on sys.path; -B: no __pycache__ in the bundle
-(cd "$export_dir" && /usr/bin/python3 -I -B install.py --plugin >"$tmp/install.out" 2>&1) \
-  || { sed 's/^/  /' "$tmp/install.out"; fail "install.py --plugin"; }
+(cd "$export_dir" && /usr/bin/python3 -I -B install.py --claude 0 --opencode 0 >"$tmp/install.out" 2>&1) \
+  || { sed 's/^/  /' "$tmp/install.out"; fail "install.py --claude 0 --opencode 0"; }
 
 new="$tmp/bundle"
 mkdir -p "$new/build" "$new/instructions"

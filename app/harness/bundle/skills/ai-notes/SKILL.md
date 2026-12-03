@@ -59,7 +59,7 @@ In each area:
 When the user asks for a handoff (`/handoff [notes]`, "hand this off", "continue in a new session"), or the work should go on in a fresh session:
 
 1. Write `.ai-notes/<area>/handoff-<slug>.md`, a prompt the new session follows on its own:
-   - Where to read: the area README, the files that matter, with paths.
+   - Where to read: the area README, the files that matter, with paths, and a line telling the new session to read them through one fresh subagent that returns a summary.
    - The facts: what is verified, with ids, PRs, branches and dates. Mark what is inferred.
    - The task and its stop point: what to do, and where to stop and report.
    - The user's working rules that apply.

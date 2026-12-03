@@ -22,10 +22,10 @@ fi
 # The agent-harness plugin the sessions load (R3.17). The gitignored app/.harness-live, one line holding
 # the path of your agent-harness checkout, names that checkout and nothing is copied; else the pinned
 # copy app/harness/bundle/ (app/harness/pin.sh) goes into Contents/Resources/harness/. Either must hold
-# .claude-plugin/plugin.json and the rendered build/agents/ (install.py --plugin).
+# .claude-plugin/plugin.json and the build/agents/ every install.py run renders.
 harness_ok() {
   [ -f "$1/.claude-plugin/plugin.json" ] || { echo "build: fail ($2 has no .claude-plugin/plugin.json)"; exit 1; }
-  [ -d "$1/build/agents" ] || { echo "build: fail ($2 has no build/agents/: run install.py --plugin there)"; exit 1; }
+  [ -d "$1/build/agents" ] || { echo "build: fail ($2 has no build/agents/: run install.py there)"; exit 1; }
 }
 live=""
 if [ -f "$app/.harness-live" ]; then
