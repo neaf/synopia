@@ -15,6 +15,7 @@ import { shownBg, bgHeaderHTML, titleWithCrumb, bgLogEntries, loadEarlierOutput,
 import { ownRowHTML, ownRun } from "./runs.js";
 import { thumbsHTML } from "./images.js";
 import { previewClick } from "./preview.js";
+import { plainClick } from "./plain-click.js";
 import { renderCard, resetCard, withPending, extAsk } from "./card.js";
 import { mountComposer, modelName, paintBash, unattach, openModelPicker, takeSent } from "./composer.js";
 import { mode, setMode } from "./mode.js";
@@ -701,24 +702,30 @@ conv.addEventListener("click", e => {
   const cp = e.target.closest("[data-copy]");
   if (cp) { e.stopPropagation(); copyCode(cp); return; }
   const rv =e.target.closest(".rail .rv"); // a "To review" card: anywhere on it but "Mark reviewed" goes to the report
-  if (rv && !e.target.closest("[data-reviewed]")) { e.preventDefault(); e.stopPropagation(); toReport(rv.querySelector(".rv-open").dataset.agent); return; }
+  if (rv && !e.target.closest("[data-reviewed]")) { e.preventDefault(); e.stopPropagation(); const id = rv.querySelector(".rv-open").dataset.agent; plainClick(e, rv, () => toReport(id)); return; }
   const t = e.target.closest(".frow .fc, [data-earlier], [data-full], [data-agent],[data-back], [data-back-main], [data-reviewed], [data-bg], [data-unattach], [data-session], #model-label");
   if (!t || t.closest(".qa-card")) return;
   if (t.hasAttribute("data-earlier")) loadEarlier();
   else if (t.dataset.full) showAll(t.dataset.full);
-  else if (t.matches(".fc")) {
-    const d = document.getElementById(t.getAttribute("aria-controls")); d.hidden = !d.hidden; t.setAttribute("aria-expanded", !d.hidden);
-  } else if (t.dataset.session) { e.preventDefault(); e.stopPropagation(); showSession(t.dataset.session); }
+  else if (t.matches(".fc")) { const id = t.getAttribute("aria-controls"); plainClick(e, t, () => toggleDiff(id)); }
+  else if (t.dataset.session) { e.preventDefault(); e.stopPropagation(); const id = t.dataset.session; plainClick(e, t, () => showSession(id)); }
   else if (t.dataset.agent) {
     e.preventDefault(); e.stopPropagation();
-    selectView(t.dataset.agent); renderConv();
+    const id = t.dataset.agent; plainClick(e, t, () => { selectView(id); renderConv(); });
   }
   else if (t.hasAttribute("data-back") || t.hasAttribute("data-back-main")) { selectView(null); renderConv(); }
   else if (t.dataset.reviewed) { e.stopPropagation(); act({ t: "reviewed", agentId: t.dataset.reviewed }); } // the backend sends the subagent back with review false
-  else if (t.dataset.bg) { if (e.target.closest("a[href]")) return; selectView(t.dataset.bg); renderConv(); } // a shell or monitor opens in the pane, as a subagent does (R7.2)
+  else if (t.dataset.bg) { if (e.target.closest("a[href]")) return; const id = t.dataset.bg; plainClick(e, t, () => { selectView(id); renderConv(); }); } // a shell or monitor opens in the pane, as a subagent does (R7.2)
   else if (t.dataset.unattach) unattach(+t.dataset.unattach); // with its [Image #N] tag (composer.js)
   else if (t.id === "model-label") { if (view) { selectView(null); renderConv(); } openModelPicker(); } // the session's model: picked in Main conversation, where the box is
 });
+/* a Files changed row's diff shown or hidden, and remembered (ui-state.js) */
+function toggleDiff(id) {
+  const d = document.getElementById(id); if (!d) return;
+  d.hidden = !d.hidden;
+  document.querySelectorAll(`[aria-controls="${CSS.escape(id)}"]`).forEach(f => f.setAttribute("aria-expanded", !d.hidden));
+  ui.noteDiff(d);
+}
 /* A "To review" card (R7.1): Main conversation, scrolled so that subagent's "Report from" block is near the top,
    briefly marked; its own transcript when this session's transcript has no report from it. Nothing is marked
    reviewed. */
