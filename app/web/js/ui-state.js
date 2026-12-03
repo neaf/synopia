@@ -401,13 +401,13 @@ document.addEventListener("toggle", e => {
   if (d.open) sess(current).folds.add(k); else sess(current).folds.delete(k);
   changed();
 }, true);
-/* after the view's own click handler has shown or hidden the diff */
-document.addEventListener("click", e => {
-  const t = e.target.closest && e.target.closest("#log .frow .fc"); if (!t || !current) return;
-  const d = document.getElementById(t.getAttribute("aria-controls")); if (!d) return;
+/* a Files changed diff the view's click has just shown or hidden (transcript.js toggleDiff) */
+export function noteDiff(d) {
+  if (!current || !d.closest("#log")) return;
   const k = `${viewKey()}|${d.id}`;
   if (d.hidden) sess(current).diffs.delete(k); else sess(current).diffs.add(k);
-});
+  changed();
+}
 for (const ev of ["input", "click", "keyup", "focusin", "focusout", "toggle"]) document.addEventListener(ev, () => changed(), true);
 document.addEventListener("selectionchange", () => { if (document.activeElement?.id === "msg") changed(); });
 

@@ -4,6 +4,15 @@ import fs from 'node:fs';
 import { deflateSync, crc32 } from 'node:zlib';
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// a fake clock for the page's timers (a check's own global, not the page's): once CLOCK is evaluated the page's setTimeout
+// and clearTimeout hold their callbacks, `tick(ms)` runs those due in order, and `restore` hands what is left back to
+// the real timers. So "still at 1.3 s, back at 1.5 s" reads the page's timer, not the machine's speed.
+export const CLOCK = `window.__clock = (() => { const st = window.setTimeout, ct = window.clearTimeout, q = new Map(); let now = 0, n = 1e9;
+  window.setTimeout = (fn, ms = 0, ...a) => { q.set(++n, { at: now + Math.max(0, +ms || 0), fn, a }); return n; };
+  window.clearTimeout = (i) => { if (!q.delete(i)) ct.call(window, i); };
+  return { tick(ms) { const end = now + ms; for (;;) { let id = null, t = null; for (const [i, x] of q) if (x.at <= end && (!t || x.at < t.at)) { id = i; t = x; }
+      if (!t) break; q.delete(id); now = t.at; t.fn(...t.a); } now = end; return true; },
+    restore() { window.setTimeout = st; window.clearTimeout = ct; for (const [, x] of q) st.call(window, x.fn, Math.max(0, x.at - now), ...x.a); q.clear(); delete window.__clock; return true; } }; })(), true`;
 // an exception in a page expression (cdp.mjs `ev` throws it); its message names the expression
 export class PageError extends Error {
   constructor(msg, expr) { super(`page exception: ${msg} in: ${expr.replace(/\s+/g, ' ').slice(0, 120)}`); this.name = 'PageError'; }

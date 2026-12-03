@@ -7,8 +7,8 @@
 // command in <folder>", the `!` leaves the text, no slash menu; Backspace on the empty box leaves the mode;
 // `echo hi; echo err >&2; exit 3` runs: the command on the band, stdout, stderr apart, "Exit code 3", landed
 // once as the transcript's item. The run row (2026-11-26, prototype/shell-storyboard.html): the last 3 lines and a
-// state line ("Finished, …, 45 lines"), no input field and no "Show all"; a click on the row opens its shell view
-// with all of it. A command over at once with no output is the band alone, and gets no card nor Past line; a
+// state line ("Finished, …, 45 lines"), no input field and no "Show all"; a drag or a double click selecting its
+// command's text opens nothing (2026-12-03); a plain click on the row opens its shell view with all of it. A command over at once with no output is the band alone, and gets no card nor Past line; a
 // `sleep 30` gets its card with the pink ! after 3 s, not before; Esc, Esc in the main view leaves it running and in
 // its shell view stops it ("Stopped by you"). Its end starts Claude's turn (R5.13, 2026-11-27): one `bang` sent and
 // no `send`, the session works, Claude's reply and "Worked for" follow its row, and no band of its tags shows. A `!`
@@ -23,7 +23,7 @@
 // typed into, still wakes Claude (above). Writes bang-*.png (and, with SYNOPIA_SHOTS, row, waiting, view and panel shots there).
 import fs from 'node:fs';
 import path from 'node:path';
-import { records, writeScript, terminal, outPanel, shot as shotTo } from './helpers.mjs';
+import { records, writeScript, terminal, outPanel, shot as shotTo, CLOCK } from './helpers.mjs';
 
 const D = 'b4b4b4b4-0000-4000-8000-0000000000d1'; // driven, idle
 const N = 'b4b4b4b4-0000-4000-8000-0000000000e2'; // not driven: a terminal's Claude Code holds it
@@ -133,7 +133,30 @@ const longRow = await ev(`(() => { const b = [...document.querySelectorAll('#log
 check('the row: the last 3 lines, then "Finished, …, 45 lines", no Show all', longRow.out === '43\n44\n45' && /^Finished, .*45 lines$/.test(longRow.st) && !longRow.more, JSON.stringify(longRow));
 check('no input field in any transcript row', await ev(`!document.querySelector('#log input, #log textarea, #log .bang-in')`));
 const longId = await ev(`(__synopia.cur().bangs || []).find(r => r.cmd === 'seq 1 45')?.id || ''`);
-await ev(`[...document.querySelectorAll('#log .bang')].pop().querySelector('.bang-res').click()`);
+// selecting the row's text opens nothing (R5.13, 2026-12-03): a drag over the command, a double click on a word; then
+// a plain click opens it. Real mouse events, on a fake clock of the page's timers (a mouse click waits out the
+// double-click time), so nothing here reads the machine's clock.
+{
+  const at = await ev(`(() => { const t = [...document.querySelectorAll('#log .bang')].pop().querySelector('.bang-cmd .cmd'); const r = document.createRange(); r.selectNodeContents(t); const b = r.getBoundingClientRect(); return { x0: b.left + 1, x1: b.right - 1, y: b.top + b.height / 2 }; })()`);
+  const press = (type, x, n = 1) => c.cdp('Input.dispatchMouseEvent', { type, x, y: at.y, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: n });
+  const held = () => ev(`JSON.stringify([__synopia.view(), getSelection().toString()])`);
+  await ev(CLOCK);
+  await press('mousePressed', at.x0);
+  for (let k = 1; k <= 4; k++) await press('mouseMoved', at.x0 + (at.x1 - at.x0) * k / 4);
+  await press('mouseReleased', at.x1);
+  await ev(`__clock.tick(1000)`);
+  check('a drag over the row\'s command selects it and leaves the view where it was', (await held()) === JSON.stringify([null, 'seq 1 45']), await held());
+  await ev(`getSelection().removeAllRanges()`);
+  await press('mousePressed', at.x0); await press('mouseReleased', at.x0);
+  await press('mousePressed', at.x0, 2); await press('mouseReleased', at.x0, 2);
+  await ev(`__clock.tick(1000)`);
+  check('a double click selects a word of it and opens nothing', (await held()) === JSON.stringify([null, 'seq']), await held());
+  await ev(`getSelection().removeAllRanges()`);
+  await press('mousePressed', at.x0); await press('mouseReleased', at.x0);
+  check('a plain click waits out the double-click time', (await ev(`__synopia.view()`)) === null);
+  await ev(`__clock.tick(1000)`);
+  await ev(`__clock.restore()`);
+}
 const lines = () => ev(`(__synopia.term()?.lines || []).join('\\n')`);
 check('a click on the row opens its shell view: its terminal, with all 45 lines', await c.until(`__synopia.view() === '${longId}' && (__synopia.term()?.lines || []).join('\\n') === ${JSON.stringify(Array.from({ length: 45 }, (_, i) => i + 1).join('\n'))}`, 5000), await lines());
 check('an ended run\'s terminal takes no keys, and the box\'s place has no mode line', await ev(`__synopia.term()?.writable === false && !document.querySelector('[data-term-mode]')`));
