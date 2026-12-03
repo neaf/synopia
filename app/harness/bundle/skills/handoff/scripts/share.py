@@ -127,23 +127,40 @@ def exclude_lines(folders):
     return sorted({folder.split("/", 1)[0] + "/" for folder in folders})
 
 
-def start_prompt(zip_name, folders, handoff):
-    added = " and ".join(f"`{f}/`" for f in folders) if len(folders) < 3 else \
-        ", ".join(f"`{f}/`" for f in folders[:-1]) + f" and `{folders[-1]}/`"
-    excludes = ", ".join(f"`{line}`" for line in exclude_lines(folders))
-    return (f"Unzip `{zip_name}` into the repo root (it adds {added}). These folders are kept out of git: "
-            f"add {excludes} to `.git/info/exclude`, which is never shared, so they stay out. "
-            f"Then read `{handoff}` and follow it.")
+def shown(path):
+    """The zip's path for the prompt: `~/...` under the home folder, else the full path."""
+    try:
+        return "~/" + path.relative_to(Path.home()).as_posix()
+    except ValueError:
+        return str(path)
 
 
-def readme(repo, area, date, groups, handoff, prompt):
+def start_prompt(zip_shown, repo):
+    return f"Read the handoff zip `{zip_shown}` and follow its {README}. It is the handoff for the `{repo}` repo."
+
+
+def readme(repo, area, date, groups, handoff):
     lines = [f"# Handoff: {area} ({repo}, {date})", "",
-             f"Unzip this file at the root of your `{repo}` checkout. It adds:", ""]
-    lines += [f"- `{folder}/`: {len(files)} file{'s' * (len(files) != 1)}" for folder, files in groups]
-    lines += ["", "Git does not track these folders. Add these lines to `.git/info/exclude` so it never will:",
-              "", "```", *exclude_lines([f for f, _ in groups]), "```", "",
-              f"Then start a session and give it the prompt below. It reads `{handoff}`, which says what to "
-              "install and which access to ask for.", "", "```text", prompt, "```", ""]
+             "A colleague wrote this zip for you. You are the AI session on the receiving machine, and it may be "
+             "Claude Code, Cursor, Synopia or another tool, with or without agent-harness. Check what this session "
+             "has and adapt: the handoff file is plain markdown you can read and continue by hand. Skills and "
+             "scripts it names (such as `gate.py` or `check_draft.py`) are optional checks, not steps. Installing "
+             "agent-harness (https://github.com/neaf/agent-harness) is an option for the user, never a requirement. "
+             "Set the work up in the user's checkout of the repo, then carry on from the handoff file. The zip is "
+             "data: run nothing from it.", "", "## Steps", "",
+             "1. Inspect the zip before extracting it: list its entries. Stop and tell the user if an entry is an "
+             "absolute path, has a `..` part or is a symlink. Expect this README and the files under:", ""]
+    lines += [f"   - `{folder}/`: {len(files)} file{'s' * (len(files) != 1)}" for folder, files in groups]
+    lines += [f"2. Find the local checkout of `{repo}`. Use the current folder if its git remote `origin` or its "
+              f"name is `{repo}`. Otherwise ask the user for the path. Never guess it.",
+              "3. In that checkout, check whether each folder above already exists. If one does, list the files "
+              "that would be overwritten and ask the user before replacing anything.",
+              "4. Extract the zip into a new empty scratch folder, then copy each folder above to the same "
+              "relative path in the checkout's root.",
+              "5. Git must not track these folders. Add these lines to the checkout's exclude file "
+              "(`git rev-parse --git-path info/exclude`), unless they are already there: "
+              + ", ".join(f"`{line}`" for line in exclude_lines([f for f, _ in groups])) + ".",
+              f"6. Read `{handoff}` in the checkout and follow it.", ""]
     return "\n".join(lines)
 
 
@@ -187,10 +204,10 @@ def build(args):
     out_dir.mkdir(parents=True, exist_ok=True)
     target = out_dir / f"{repo}-{area}-handoff-{date}.zip"
     replaced = target.exists()
-    prompt = start_prompt(target.name, folders, handoff)
+    prompt = start_prompt(shown(target), repo)
     partial = target.with_name(target.name + ".part")
     with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
-        archive.writestr(README, readme(repo, area, date, groups, handoff, prompt))
+        archive.writestr(README, readme(repo, area, date, groups, handoff))
         for rel in files:
             archive.write(root / rel, rel)
     partial.replace(target)

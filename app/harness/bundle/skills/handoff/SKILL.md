@@ -19,8 +19,8 @@ When the notes start with `--share`, the next session belongs to another person 
 
 1. Write the handoff file as in ai-notes step 1, for that reader:
    - Paths relative to the repo root. No absolute path of this machine, no home folder, no worktree path.
-   - Nothing that relies on this user's memory, settings or global rules: write each working rule that applies into the file, and leave out session ids and local tool state.
-   - A "Setup" section: install agent-harness (`git clone https://github.com/neaf/agent-harness`, then run its `install.py`, or load the checkout as the `harness` plugin), the tools the work runs (`gh`, a host such as Claude Code), and each access needed outside the repo by name (a Notion page or workspace, the ticket project, a dashboard, a review app), so the colleague can ask for it. Name things, never paste credentials.
+   - Nothing that relies on this user's memory, settings or global rules: write each working rule that applies into the file as plain text, so it holds without agent-harness or Synopia, and leave out session ids and local tool state.
+   - A "Setup" section: the tools the work runs (`gh`, a host such as Claude Code), agent-harness as an option only when the work uses its skills (`git clone https://github.com/neaf/agent-harness`, then run its `install.py`, or load the checkout as the `harness` plugin), and each access needed outside the repo by name (a Notion page or workspace, the ticket project, a dashboard, a review app), so the colleague can ask for it. Name things, never paste credentials.
    - The user's notes word for word, as usual.
 2. Do ai-notes step 2. Skip step 3: no session starts here.
 3. List the run-state folders the area or the handoff needs ([state.md](../harness-common/references/state.md)). The script finds `.attack-plan/<run>/` and `.rearch/` when a file of the area names them. Pass any other folder or file with `--include`.
@@ -30,9 +30,9 @@ When the notes start with `--share`, the next session belongs to another person 
    /usr/bin/python3 -I <skill>/scripts/share.py --area <area> --handoff .ai-notes/<area>/handoff-<slug>.md [--include <path>]... --prompt
    ```
 
-   It writes `~/Downloads/<repo>-<area>-handoff-<date>.zip`: the files under their repo-relative paths, plus `HANDOFF-README.md` at the zip's root (unzip at the repo root, what each folder holds, the `.git/info/exclude` lines, the start prompt). It prints one summary line, then the start prompt.
+   It writes `~/Downloads/<repo>-<area>-handoff-<date>.zip`: the files under their repo-relative paths, plus `HANDOFF-README.md` at the zip's root. That README is instructions for the receiving AI session, not only for a person: inspect the zip before extracting it (refuse absolute paths and `..`), find the colleague's local checkout of the repo (the current folder if its remote or name matches, else ask for the path), show what would be overwritten and ask before replacing, extract into the checkout's root, add the folders to that checkout's `.git/info/exclude`, then read the handoff file. It prints one summary line, then the start prompt.
 5. When it prints `STOPPED`, it found things that look like secrets and wrote nothing. Show the user the list (file, line, kind; the script never prints the value) and ask whether to edit them out or share as they are. Never edit or strip anything without their answer. Edit what they name, or rerun with `--accept-findings` once they confirm the list.
-6. End the reply with the zip's path, one line on what it holds, and "Send the zip, then the colleague starts with:" and the start prompt in a code block, word for word. It tells the next session to unzip at the repo root, to add the folders to `.git/info/exclude` (that file is never shared) and to read the handoff file.
+6. End the reply with the zip's path, one line on what it holds, and "Send the zip, then the colleague starts with:" and the start prompt in a code block, word for word. The prompt is short: it names the zip under `~/Downloads/` and the repo, and says to follow the zip's `HANDOFF-README.md`. The colleague only drops the zip in `~/Downloads`; their AI decides where the files go.
 
 | Exit | Line |
 |---|---|
